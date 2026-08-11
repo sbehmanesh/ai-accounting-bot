@@ -32,6 +32,11 @@ $priceTable = [
         'output' => 0.60,
         'audio'  => 10.00,
     ],
+    'gemini-2.5-flash' => [
+        'input'  => 0.30,
+        'output' => 2.50,
+        'audio'  => 0.30
+    ]
 ];
 
 return [
