@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\TransactionType;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * A financial event, persisted only by Laravel actions after validation +
+ * confirmation (Decision 13; spec: transaction-confirmation). Never written by AI.
+ */
+class Transaction extends Model
+{
+    /** @use HasFactory<\Database\Factories\TransactionFactory> */
+    use HasFactory;
+
+    protected $fillable = [
+        'user_id',
+        'type',
+        'amount',
+        'currency',
+        'counterparty',
+        'transaction_date',
+        'due_date',
+        'description',
+        'pending_interaction_id',
+        'confirmed_at',
+    ];
+
+    /** @var array<string, string|class-string> */
+    protected $casts = [
+        'type' => TransactionType::class,
+        'amount' => 'integer',
+        'transaction_date' => 'date',
+        'due_date' => 'date',
+        'confirmed_at' => 'datetime',
+    ];
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}

@@ -1,0 +1,219 @@
+<?php
+
+namespace App\Domain\AI;
+
+use App\DTOs\Counterparty;
+use App\DTOs\TransactionIntent;
+use App\Enums\TransactionType;
+use Carbon\Carbon;
+use Carbon\Exceptions\InvalidFormatException;
+
+/**
+ * Re-validates every field of a decoded model response before any business
+ * logic consumes it (Decision 3; spec: ai-intent-extraction "Validate all AI
+ * output").
+ *
+ * The model may misbehave regardless of the json_schema guardrail; this is the
+ * authoritative gate. On any violation it throws {@see IntentExtractionException}
+ * (schema kind) so the caller asks the user to retry — nothing is persisted.
+ */
+class IntentValidator
+{
+    private const EVIDENCE_STATUSES = ['observed', 'inferred', 'uncertain'];
+
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws IntentExtractionException
+     */
+    public function validate(array $data): TransactionIntent
+    {
+        $intent = $this->stringOrNull($data['intent'] ?? null);
+        if ($intent === null) {
+            throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, 'missing intent');
+        }
+
+        $type = $this->transactionType($data['transaction_type'] ?? null);
+
+        $amount = $this->amount($data['amount'] ?? null);
+        $currency = $this->stringOrNull($data['currency'] ?? null) ?? 'IRR';
+        $counterparty = $this->counterparty($data['counterparty'] ?? null);
+
+        $transactionDate = $this->date($data['transaction_date'] ?? null, 'transaction_date');
+        $dueDate = $this->date($data['due_date'] ?? null, 'due_date');
+        $description = $this->stringOrNull($data['description'] ?? null);
+
+        $confidence = $this->confidence($data['confidence'] ?? null);
+        $requiresConfirmation = $this->bool($data['requires_confirmation'] ?? false, 'requires_confirmation');
+        $missing = $this->stringList($data['missing_information'] ?? [], 'missing_information');
+        $evidence = $this->evidence($data['evidence'] ?? []);
+
+        return new TransactionIntent(
+            intent: $intent,
+            type: $type,
+            amount: $amount,
+            currency: $currency,
+            counterparty: $counterparty,
+            transactionDate: $transactionDate,
+            dueDate: $dueDate,
+            description: $description,
+            confidence: $confidence,
+            requiresConfirmation: $requiresConfirmation,
+            missingInformation: $missing,
+            evidence: $evidence,
+        );
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function transactionType(mixed $value): TransactionType
+    {
+        $value = $this->stringOrNull($value);
+        if ($value === null) {
+            throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, 'missing transaction_type');
+        }
+
+        try {
+            return TransactionType::from($value);
+        } catch (\ValueError $e) {
+            throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, "invalid transaction_type: {$value}", $e);
+        }
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function amount(mixed $value): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (is_int($value)) {
+            return $value >= 0 ? $value : throw $this->schema("negative amount: {$value}");
+        }
+        if (is_string($value) && preg_match('/^\d+$/', $value)) {
+            return (int) $value;
+        }
+        if (is_float($value) && $value >= 0 && floor($value) === $value) {
+            return (int) $value;
+        }
+        throw $this->schema('invalid amount');
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function counterparty(mixed $value): ?Counterparty
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (! is_array($value)) {
+            throw $this->schema('counterparty must be object or null');
+        }
+        $name = $this->stringOrNull($value['name'] ?? null);
+        if ($name === null || $name === '') {
+            throw $this->schema('counterparty.name missing');
+        }
+
+        return new Counterparty(
+            name: $name,
+            confidence: $this->confidence($value['confidence'] ?? 1.0),
+            inferred: $this->bool($value['inferred'] ?? false, 'counterparty.inferred'),
+        );
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function date(mixed $value, string $field): ?Carbon
+    {
+        $value = $this->stringOrNull($value);
+        if ($value === null || $value === '') {
+            return null;
+        }
+        try {
+            return Carbon::parse($value);
+        } catch (InvalidFormatException $e) {
+            throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, "invalid {$field}: {$value}", $e);
+        }
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function confidence(mixed $value): float
+    {
+        if (is_int($value)) {
+            $value = (float) $value;
+        }
+        if (! is_float($value) || $value < 0 || $value > 1) {
+            throw $this->schema('invalid confidence');
+        }
+
+        return $value;
+    }
+
+    /**
+     * @return string[]
+     *
+     * @throws IntentExtractionException
+     */
+    protected function stringList(mixed $value, string $field): array
+    {
+        if (! is_array($value)) {
+            throw $this->schema("{$field} must be an array");
+        }
+        $out = [];
+        foreach ($value as $item) {
+            $item = $this->stringOrNull($item);
+            if ($item !== null) {
+                $out[] = $item;
+            }
+        }
+
+        return array_values($out);
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     * @return array<string, string>
+     */
+    protected function evidence(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+        $out = [];
+        foreach ($value as $field => $status) {
+            $status = $this->stringOrNull($status);
+            if (is_string($field) && in_array($status, self::EVIDENCE_STATUSES, true)) {
+                $out[$field] = $status;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    protected function bool(mixed $value, string $field): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        throw $this->schema("{$field} must be boolean");
+    }
+
+    protected function stringOrNull(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    protected function schema(string $detail): IntentExtractionException
+    {
+        return new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, $detail);
+    }
+}
