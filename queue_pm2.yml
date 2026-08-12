@@ -1,0 +1,11 @@
+apps:
+  - name: aggregation-queues
+    script: artisan
+    exec_mode: fork
+    interpreter: php8.3
+    instances: 1
+    args:
+      - queue:work 
+      - --tries=3 
+      - --backoff=10 
+      - --timeout=120
