@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Domain\Messaging\MediaRef;
 use App\Enums\MediaType;
 use App\Enums\Platform;
+use App\Models\User;
 use App\Services\Media\MediaDownloader;
 use App\Services\Media\MediaValidationException;
 use App\Services\Messaging\PlatformRegistry;
@@ -39,7 +40,7 @@ class MediaHandlingTest extends TestCase
 
     public function test_telegram_image_converges_to_media_shape_and_is_owned_by_user(): void
     {
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
         $png = $this->makePng();
 
         $this->fakeDownloads($png, 'photos/test.png');
@@ -63,7 +64,7 @@ class MediaHandlingTest extends TestCase
 
     public function test_bale_image_converges_to_the_same_shape(): void
     {
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
         $png = $this->makePng();
 
         $this->fakeDownloads($png, 'photos/test.png');
@@ -87,7 +88,7 @@ class MediaHandlingTest extends TestCase
     {
         config(['messaging.media.limits.image.max_size' => 10]); // tiny cap
 
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
         $this->fakeDownloads($this->makePng(), 'photos/test.png');
 
         try {
@@ -108,7 +109,7 @@ class MediaHandlingTest extends TestCase
 
     public function test_disguised_mime_is_rejected(): void
     {
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
 
         // Declared image/png, but the bytes are plain text.
         $this->fakeDownloads("not an image, just text\n", 'photos/fake.png');
@@ -129,7 +130,7 @@ class MediaHandlingTest extends TestCase
 
     public function test_unsupported_declared_mime_is_rejected_without_download(): void
     {
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
 
         $calls = [];
         Http::fake(function (Request $request) use (&$calls) {
@@ -159,7 +160,7 @@ class MediaHandlingTest extends TestCase
     {
         config(['messaging.media.limits.audio.max_duration_sec' => 5]);
 
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
         $this->fakeDownloads($this->makeWav(800), 'voice/clip.wav');
 
         try {
@@ -178,7 +179,7 @@ class MediaHandlingTest extends TestCase
 
     public function test_retention_cleanup_removes_bytes_but_keeps_media_record(): void
     {
-        $user = \App\Models\User::factory()->create();
+        $user = User::factory()->create();
         $this->fakeDownloads($this->makePng(), 'photos/test.png');
 
         $media = $this->downloader()->download(

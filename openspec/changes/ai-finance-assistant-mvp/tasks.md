@@ -59,7 +59,7 @@ Implementation checklist. See `proposal.md` (what/why), `specs/` (requirements),
 
 - [x] 7.1 Add routes `POST /webhooks/telegram` and `POST /webhooks/bale` (spec: messaging-platforms; brief §23); protect with rate limiting and the per-platform `verifyWebhook` (Decision 6).
 - [x] 7.2 Implement the webhook controller: verify → record `(platform, external_update_id)` in `webhook_updates` (unique → skip redelivery with 200) → resolve user → send Persian "در حال بررسی پیام شما…" → dispatch `ProcessIncomingMessage` → return 200 fast (Decisions 7, 8; spec: messaging-platforms quick-ack + idempotency scenarios).
-- [ ] 7.3 Implement `ProcessIncomingMessage` job (queue) orchestrating: normalize → resolve/download media → build AI request → call `MultimodalAI` → validate → route to clarification/confirmation/follow-up (Decisions 2, 8; brief §15/§17).
+- [x] 7.3 Implement `ProcessIncomingMessage` job (queue) orchestrating: normalize → resolve/download media → build AI request → call `MultimodalAI` → validate → route to clarification/confirmation/follow-up (Decisions 2, 8; brief §15/§17).
 - [x] 7.4 Wire the queue (Redis/database), set `tries`/`backoff`, configure failed-job retention, and add a `media-tmp` cleanup scheduler (Decisions 8, 12).
 - [x] 7.5 Tests: idempotent redelivery (no duplicate side effects), signature rejection, fast-ack behavior, job dispatch.
 
@@ -85,22 +85,22 @@ Implementation checklist. See `proposal.md` (what/why), `specs/` (requirements),
 
 ## 10. Conversation context & pending interactions
 
-- [ ] 10.1 Implement per-user conversation/message persistence; record each turn (role/platform/text_summary/media reference) without raw audio (spec: conversation-context history scenario).
-- [ ] 10.2 Implement `pending_interactions` lifecycle: record on clarify/confirm, resolve on answer/confirm, clear on cancel/supersede, expire past TTL (Decision 9; spec: conversation-context clearing scenarios).
-- [ ] 10.3 Implement follow-up routing: on a new message, check for an active unexpired pending interaction and treat the message as its answer before a fresh extraction (e.g. "هفته بعد" → supplies the due date) (Decision 9; spec: conversation-context).
-- [ ] 10.4 Tests: multi-message flow ("۵۰۰ هزار تومن به علی قرض دادم" → "کی پس میده؟" → "هفته بعد"); pending state cleared on resolution; expired pending state ignored.
+- [x] 10.1 Implement per-user conversation/message persistence; record each turn (role/platform/text_summary/media reference) without raw audio (spec: conversation-context history scenario).
+- [x] 10.2 Implement `pending_interactions` lifecycle: record on clarify/confirm, resolve on answer/confirm, clear on cancel/supersede, expire past TTL (Decision 9; spec: conversation-context clearing scenarios).
+- [x] 10.3 Implement follow-up routing: on a new message, check for an active unexpired pending interaction and treat the message as its answer before a fresh extraction (e.g. "هفته بعد" → supplies the due date) (Decision 9; spec: conversation-context).
+- [x] 10.4 Tests: multi-message flow ("۵۰۰ هزار تومن به علی قرض دادم" → "کی پس میده؟" → "هفته بعد"); pending state cleared on resolution; expired pending state ignored.
 
 ## 11. Transaction confirmation & counterparty balances
 
-- [ ] 11.1 Implement confirmation presentation: Persian summary (amount, type, counterparty, Jalali date, Persian digits) with inline keyboard "تأیید"/"ویرایش"/"لغو"; `callback_data` carries the pending token (spec: transaction-confirmation).
-- [ ] 11.2 Implement confirm callback → `ConfirmTransaction`: re-validate final intent, persist transaction via Laravel (transactional), atomic `pending→confirmed` transition so repeated callbacks cannot duplicate (Decisions 7, 13; spec: transaction-confirmation idempotency).
-- [ ] 11.3 Implement counterparty balance updates for `loan_given`/`loan_received`/`debt_repayment`/`receivable_repayment` on confirm (spec: transaction-confirmation balance scenario).
-- [ ] 11.4 Implement edit flow: ask which field to correct (amount/counterparty/date/type), re-run clarification, re-present summary (spec: transaction-confirmation edit scenario).
-- [ ] 11.5 Implement cancel: discard pending transaction without persisting, clear pending interaction, Persian ack (spec: transaction-confirmation cancel scenario).
-- [ ] 11.6 Implement `/balance` (Persian "باقی‌مانده") menu/reply command rendering a simple Persian/Jalali summary of outstanding debts owed to and by the user (Decision 13; spec: transaction-confirmation balance scenario).
-- [ ] 11.7 Implement menu/reply commands: `/start`, `/help` (Persian + show reply keyboard), and the primary reply keyboard (Persian) on bot open/return (spec: messaging-platforms menu/reply + reply-keyboard scenarios).
-- [ ] 11.8 Implement reporting-query deferral: queries like "این ماه چقدر خرج کردم؟" get the Persian "not yet available" reply without failing; leave a clean extension point (Decision 13; spec: transaction-confirmation reporting-deferred).
-- [ ] 11.9 Tests: confirm expense (voice) and loan, balance updates, idempotent double-confirm, edit re-entry, cancel clears state, ambiguous intent → clarification not confirmation.
+- [x] 11.1 Implement confirmation presentation: Persian summary (amount, type, counterparty, Jalali date, Persian digits) with inline keyboard "تأیید"/"ویرایش"/"لغو"; `callback_data` carries the pending token (spec: transaction-confirmation).
+- [x] 11.2 Implement confirm callback → `ConfirmTransaction`: re-validate final intent, persist transaction via Laravel (transactional), atomic `pending→confirmed` transition so repeated callbacks cannot duplicate (Decisions 7, 13; spec: transaction-confirmation idempotency).
+- [x] 11.3 Implement counterparty balance updates for `loan_given`/`loan_received`/`debt_repayment`/`receivable_repayment` on confirm (spec: transaction-confirmation balance scenario).
+- [x] 11.4 Implement edit flow: ask which field to correct (amount/counterparty/date/type), re-run clarification, re-present summary (spec: transaction-confirmation edit scenario).
+- [x] 11.5 Implement cancel: discard pending transaction without persisting, clear pending interaction, Persian ack (spec: transaction-confirmation cancel scenario).
+- [x] 11.6 Implement `/balance` (Persian "باقی‌مانده") menu/reply command rendering a simple Persian/Jalali summary of outstanding debts owed to and by the user (Decision 13; spec: transaction-confirmation balance scenario).
+- [x] 11.7 Implement menu/reply commands: `/start`, `/help` (Persian + show reply keyboard), and the primary reply keyboard (Persian) on bot open/return (spec: messaging-platforms menu/reply + reply-keyboard scenarios).
+- [x] 11.8 Implement reporting-query deferral: queries like "این ماه چقدر خرج کردم؟" get the Persian "not yet available" reply without failing; leave a clean extension point (Decision 13; spec: transaction-confirmation reporting-deferred).
+- [x] 11.9 Tests: confirm expense (voice) and loan, balance updates, idempotent double-confirm, edit re-entry, cancel clears state, ambiguous intent → clarification not confirmation.
 
 ## 12. Observability (logging + token/cost)
 
@@ -118,7 +118,7 @@ Implementation checklist. See `proposal.md` (what/why), `specs/` (requirements),
 
 ## 14. End-to-end verification & polish
 
-- [ ] 14.1 End-to-end smoke (test or scripted): text transaction → confirm → persist → `/balance`; then a voice path; then an image/receipt path.
-- [ ] 14.2 Verify Definition of Done from brief §31 item-by-item (migrations run, both webhooks work, unified identity, text/voice/image processed, structured intents validated, ambiguity clarifies, conversation follow-ups work, AI logged with token usage, secrets env-driven, queue works, tests green, no business logic in controllers/webhooks, provider isolated behind `MultimodalAI`).
-- [ ] 14.3 Run static analysis/linting if configured (Pint/PHPStan); fix findings.
-- [ ] 14.4 Write the project README covering: architecture summary, files created/modified, DB schema summary, required env vars, how to configure Telegram & Bale webhooks and the AI provider, how to run the app + queue worker, how to run tests, known limitations, recommended next step (brief §32 final output list).
+- [x] 14.1 End-to-end smoke (test or scripted): text transaction → confirm → persist → `/balance`; then a voice path; then an image/receipt path.
+- [x] 14.2 Verify Definition of Done from brief §31 item-by-item (migrations run, both webhooks work, unified identity, text/voice/image processed, structured intents validated, ambiguity clarifies, conversation follow-ups work, AI logged with token usage, secrets env-driven, queue works, tests green, no business logic in controllers/webhooks, provider isolated behind `MultimodalAI`).
+- [x] 14.3 Run static analysis/linting if configured (Pint/PHPStan); fix findings.
+- [x] 14.4 Write the project README covering: architecture summary, files created/modified, DB schema summary, required env vars, how to configure Telegram & Bale webhooks and the AI provider, how to run the app + queue worker, how to run tests, known limitations, recommended next step (brief §32 final output list).

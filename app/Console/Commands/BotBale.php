@@ -45,7 +45,7 @@ class BotBale extends BotCommand
      */
     protected function setWebhook(): int
     {
-        $this->components->info("Setting Bale webhook…");
+        $this->components->info('Setting Bale webhook…');
 
         $url = $this->webhookUrl();
 

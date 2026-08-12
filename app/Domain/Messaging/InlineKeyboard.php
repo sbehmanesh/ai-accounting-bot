@@ -14,8 +14,7 @@ final class InlineKeyboard
      */
     public function __construct(
         public readonly array $rows,
-    ) {
-    }
+    ) {}
 
     /**
      * @param  list<list<KeyboardButton>>|list<KeyboardButton>  $rows

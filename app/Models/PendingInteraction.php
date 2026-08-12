@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
+use Database\Factories\PendingInteractionFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class PendingInteraction extends Model
 {
-    /** @use HasFactory<\Database\Factories\PendingInteractionFactory> */
+    /** @use HasFactory<PendingInteractionFactory> */
     use HasFactory;
 
     protected $fillable = [

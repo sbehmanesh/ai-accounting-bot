@@ -2,28 +2,67 @@
 
 namespace App\Actions;
 
+use App\Domain\AI\Contracts\MultimodalAI;
+use App\Domain\AI\IntentExtractionException;
+use App\Domain\AI\IntentValidator;
+use App\Domain\Messaging\CallbackPayload;
 use App\Domain\Messaging\Contracts\MessagingPlatform;
+use App\Domain\Messaging\Contracts\PlatformException;
 use App\Domain\Messaging\IncomingMessage;
+use App\Domain\Messaging\InlineKeyboard;
+use App\Domain\Messaging\KeyboardButton;
+use App\Domain\Messaging\ReplyKeyboard;
+use App\DTOs\AIResponse;
+use App\DTOs\TransactionIntent;
+use App\Enums\PendingInteractionStatus;
+use App\Enums\PendingInteractionType;
+use App\Enums\TransactionType;
+use App\Jobs\ProcessIncomingMessage;
+use App\Models\Media;
+use App\Models\MessagingAccount;
+use App\Models\PendingInteraction;
 use App\Models\User;
+use App\Services\Ai\RequestBuilder;
+use App\Services\Conversation\ConversationStore;
+use App\Services\Conversation\PendingInteractionManager;
+use App\Services\Finance\TransactionSummary;
+use App\Services\Media\MediaDownloader;
+use App\Services\Media\MediaValidationException;
+use App\Services\ReportingQueryDetector;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Orchestrates one normalized inbound message end-to-end (Decision 8; brief
- * §15/§17). Wired from {@see \App\Jobs\ProcessIncomingMessage} on the queue.
+ * §15/§17). Wired from {@see ProcessIncomingMessage} on the queue.
  *
- * Routing:
- *  - inline button tap → confirmation/edit/cancel handling (§11)
- *  - slash command (/start, /help, /balance, /link) → menu/reply handling (§11)
- *  - follow-up to an active pending interaction → resolve it (§10)
- *  - otherwise → download media (§8) → MultimodalAI extraction (§9) → validate
- *    → clarify / present confirm-edit-cancel (§9, §11)
+ * Routing decides what a message becomes, in priority order:
+ *  1. inline button tap → confirm / edit / cancel (§11)
+ *  2. slash command or reply-keyboard tap → /start, /help, /balance, /link, /cancel (§11)
+ *  3. active clarification follow-up → resolve it (§10)
+ *  4. reporting query → deferred reply (§11)
+ *  5. otherwise → download media (§8) → MultimodalAI extraction (§9) → validate
+ *     → clarify or present confirm/edit/cancel (§9, §11)
  *
- * The branches are populated as the media / AI / conversation / confirmation
- * sections land; the skeleton is intentionally explicit so the routing is the
- * single place that decides what a message becomes.
+ * The AI layer only ever proposes a validated intent; every persistence happens
+ * here, in Laravel, after the user confirms (Decision 13).
  */
 class HandleIncomingMessage
 {
+    public function __construct(
+        private readonly ConversationStore $conversations,
+        private readonly PendingInteractionManager $pendingManager,
+        private readonly MultimodalAI $ai,
+        private readonly RequestBuilder $requestBuilder,
+        private readonly MediaDownloader $mediaDownloader,
+        private readonly ReportingQueryDetector $reportingDetector,
+        private readonly TransactionSummary $summary,
+        private readonly ConfirmTransaction $confirmTransaction,
+        private readonly IntentValidator $validator,
+        private readonly RecordAiRequest $recordAiRequest,
+        private readonly GenerateLinkCode $generateLinkCode,
+        private readonly RedeemLinkCode $redeemLinkCode,
+    ) {}
+
     public function __invoke(MessagingPlatform $platform, User $user, IncomingMessage $message): void
     {
         Log::channel('messaging')->info('Received message for processing', [
@@ -40,8 +79,9 @@ class HandleIncomingMessage
             return;
         }
 
-        if ($message->command() !== null) {
-            $this->handleCommand($platform, $user, $message);
+        $command = $message->command() ?? $this->menuCommandFromText($message->text);
+        if (in_array($command, ['start', 'help', 'balance', 'cancel', 'link'], true)) {
+            $this->handleCommand($platform, $user, $message, $command);
 
             return;
         }
@@ -49,34 +89,445 @@ class HandleIncomingMessage
         $this->processNewMessage($platform, $user, $message);
     }
 
+    // ---- callbacks (§11) --------------------------------------------------------
+
     protected function handleCallback(MessagingPlatform $platform, User $user, IncomingMessage $message): void
     {
-        // Populated in §11 (transaction-confirmation): resolve the pending token
-        // from callback_data and dispatch confirm/edit/cancel.
-        Log::channel('messaging')->info('Callback received', [
+        $query = $message->callbackQuery;
+        $payload = CallbackPayload::parse($query?->data);
+
+        // Always ack so the client stops its loading spinner.
+        $this->answer($platform, $query?->id ?? '');
+
+        if ($payload === null || $payload->domain !== CallbackPayload::DOMAIN_TRANSACTION) {
+            return;
+        }
+
+        /** @var PendingInteraction|null $pending */
+        $pending = PendingInteraction::query()->where('token', $payload->token)->first();
+
+        if ($pending === null || $pending->user_id !== $user->id || ! $pending->isActive()) {
+            $this->reply($platform, $user, $message->chatId, __('messages.confirmation.expired'));
+
+            return;
+        }
+
+        Log::channel('messaging')->info('Transaction callback', [
             'user_id' => $user->id,
-            'platform' => $message->platform->value,
-            'callback_data' => $message->callbackQuery?->data,
+            'action' => $payload->action,
+            'pending_interaction_id' => $pending->id,
         ]);
+
+        match ($payload->action) {
+            CallbackPayload::ACTION_CONFIRM => $this->onConfirm($platform, $user, $message, $pending),
+            CallbackPayload::ACTION_CANCEL => $this->onCancel($platform, $user, $message, $pending),
+            CallbackPayload::ACTION_EDIT => $this->onEdit($platform, $user, $message, $pending),
+            default => null,
+        };
     }
 
-    protected function handleCommand(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    protected function onConfirm(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
     {
-        // Populated in §11 (menu/reply commands): /start, /help, /balance, /link.
-        Log::channel('messaging')->info('Command received', [
-            'user_id' => $user->id,
-            'platform' => $message->platform->value,
-            'command' => $message->command(),
-        ]);
+        $result = $this->confirmTransaction->confirm($pending, $user);
+
+        $key = $result->confirmed
+            ? 'messages.confirmation.confirmed'
+            : ($result->alreadyDone ? 'messages.confirmation.already_done' : ($result->messageKey ?? 'errors.generic'));
+
+        $this->reply($platform, $user, $message->chatId, __($key));
     }
+
+    protected function onCancel(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
+    {
+        $this->pendingManager->markCancelled($pending);
+        $this->reply($platform, $user, $message->chatId, __('messages.confirmation.cancelled'));
+    }
+
+    /**
+     * Re-open the proposed transaction as a clarification so the user's next
+     * free-text message re-extracts with the original intent as context, then
+     * re-presents the summary (spec: transaction-confirmation "Edit re-enters").
+     */
+    protected function onEdit(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
+    {
+        $partial = $pending->partial_intent;
+        if (! is_array($partial)) {
+            $this->pendingManager->markCancelled($pending);
+            $this->reply($platform, $user, $message->chatId, __('errors.generic'));
+
+            return;
+        }
+
+        try {
+            $intent = TransactionIntent::fromValidatedArray($partial, $this->validator);
+        } catch (IntentExtractionException $e) {
+            $this->pendingManager->markCancelled($pending);
+            Log::channel('messaging')->warning('Edit: stored intent failed re-validation', [
+                'pending_interaction_id' => $pending->id,
+                'kind' => $e->kind,
+            ]);
+            $this->reply($platform, $user, $message->chatId, __('errors.generic'));
+
+            return;
+        }
+
+        $this->pendingManager->createClarification($user, $intent, __('messages.confirmation.edit_prompt'), 'edit');
+        $this->reply($platform, $user, $message->chatId, __('messages.confirmation.edit_prompt'));
+    }
+
+    // ---- commands / menus (§11) -------------------------------------------------
+
+    protected function handleCommand(MessagingPlatform $platform, User $user, IncomingMessage $message, string $command): void
+    {
+        match ($command) {
+            'start' => $this->onStart($platform, $user, $message),
+            'help' => $this->onHelp($platform, $user, $message),
+            'balance' => $this->onBalance($platform, $user, $message),
+            'cancel' => $this->onCancelCommand($platform, $user, $message),
+            'link' => $this->onLink($platform, $user, $message),
+            default => null,
+        };
+    }
+
+    protected function onStart(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $text = __('messages.start.welcome')."\n".__('messages.start.help_hint');
+        $this->reply($platform, $user, $message->chatId, $text, $this->primaryKeyboard());
+    }
+
+    protected function onHelp(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $this->reply($platform, $user, $message->chatId, __('messages.help.body'), $this->primaryKeyboard());
+    }
+
+    protected function onBalance(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $this->reply($platform, $user, $message->chatId, $this->summary->forBalance($user));
+    }
+
+    protected function onCancelCommand(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $pending = $this->pendingManager->findActive($user);
+        $pending?->update([
+            'status' => PendingInteractionStatus::Cancelled->value,
+            'resolved_at' => now(),
+        ]);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.confirmation.cancelled'));
+    }
+
+    protected function onLink(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $account = $this->currentAccount($user, $message);
+        $argument = $this->commandArgument($message->text);
+
+        if ($argument !== null) {
+            $result = $this->redeemLinkCode($account, $argument);
+            $key = $result->invalid ? 'messages.identity.link_invalid'
+                : ($result->alreadyLinked ? 'messages.identity.link_consumed'
+                : 'messages.identity.link_consumed');
+            $this->reply($platform, $user, $message->chatId, __($key));
+
+            return;
+        }
+
+        $code = $this->generateLinkCode($user, $message->platform);
+        $this->reply($platform, $user, $message->chatId, __('messages.identity.link_generated', [
+            'code' => $code->code,
+            'expires' => $code->expires_at->format('H:i'),
+        ]));
+    }
+
+    // ---- new messages: extraction pipeline (§7.3, §8, §9, §10, §11) -------------
 
     protected function processNewMessage(MessagingPlatform $platform, User $user, IncomingMessage $message): void
     {
-        // Populated in §8–§10: media download → AI extraction → validate → route.
-        Log::channel('messaging')->info('Processing new message', [
-            'user_id' => $user->id,
-            'platform' => $message->platform->value,
-            'has_media' => $message->hasMedia(),
+        // 1) Validate + download media before the model ever sees it (§8).
+        $media = null;
+        if ($message->hasMedia()) {
+            try {
+                $media = $this->mediaDownloader->download($platform, $user, $message->media[0]);
+            } catch (MediaValidationException $e) {
+                $this->conversations->recordUserMessage($user, $message, null);
+                $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+                return;
+            }
+        }
+
+        // 2) Record the user's turn (text summary + media reference, no raw audio).
+        $this->conversations->recordUserMessage($user, $message, $media);
+
+        // 3) Deferred reporting queries (text only) — never route through the AI.
+        if ($media === null && $this->reportingDetector->isReportingQuery($message->text)) {
+            $this->reply($platform, $user, $message->chatId, __('messages.reporting.deferred'));
+
+            return;
+        }
+
+        // 4) Follow-up routing: an active clarification captures this answer (§10).
+        $pending = $this->pendingManager->findActive($user);
+        if ($pending !== null && $pending->type === PendingInteractionType::Clarification) {
+            $this->handleFollowUp($platform, $user, $message, $pending, $media);
+
+            return;
+        }
+        // A confirmation the user ignored: supersede before re-extracting.
+        $pending?->update([
+            'status' => PendingInteractionStatus::Superseded->value,
+            'resolved_at' => now(),
         ]);
+
+        // 5) Fresh extraction → clarify or confirm.
+        $this->extractAndRoute($platform, $user, $message, $media);
+    }
+
+    /**
+     * The user answered an active clarifying question: re-extract with the
+     * partial intent + question as context, then route the result.
+     */
+    protected function handleFollowUp(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending, ?Media $media): void
+    {
+        [$request, $requestType] = $this->requestBuilder->build($message, $media, $this->followUpContext($pending));
+
+        try {
+            $response = $this->ai->analyzeTransaction($request);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, $requestType, $user);
+            $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
+        $this->pendingManager->markResolved($pending);
+
+        $intent = $response->intent;
+        if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
+            $this->askClarification($platform, $user, $message->chatId, $intent);
+
+            return;
+        }
+
+        $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+    }
+
+    protected function extractAndRoute(MessagingPlatform $platform, User $user, IncomingMessage $message, ?Media $media): void
+    {
+        [$request, $requestType] = $this->requestBuilder->build($message, $media, $this->conversations->recentContext($user));
+
+        try {
+            $response = $this->ai->analyzeTransaction($request);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, $requestType, $user);
+            $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
+
+        $intent = $response->intent;
+        if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
+            $this->askClarification($platform, $user, $message->chatId, $intent);
+
+            return;
+        }
+
+        $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+    }
+
+    protected function askClarification(MessagingPlatform $platform, User $user, string $chatId, TransactionIntent $intent): void
+    {
+        $field = $this->missingField($intent);
+        $question = $this->clarifyingQuestion($intent, $field);
+        $this->pendingManager->createClarification($user, $intent, $question, $field);
+        $this->reply($platform, $user, $chatId, $question);
+    }
+
+    protected function presentConfirmation(MessagingPlatform $platform, User $user, string $chatId, TransactionIntent $intent): void
+    {
+        $pending = $this->pendingManager->createConfirmation($user, $intent);
+        $summary = $this->summary->forIntent($intent);
+
+        $keyboard = InlineKeyboard::make([
+            [
+                KeyboardButton::callback(__('messages.confirmation.confirm'), CallbackPayload::transaction(CallbackPayload::ACTION_CONFIRM, $pending->token)->encode()),
+                KeyboardButton::callback(__('messages.confirmation.cancel'), CallbackPayload::transaction(CallbackPayload::ACTION_CANCEL, $pending->token)->encode()),
+            ],
+            [KeyboardButton::callback(__('messages.confirmation.edit'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT, $pending->token)->encode())],
+        ]);
+
+        $this->reply($platform, $user, $chatId, $summary, $keyboard);
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    /**
+     * Build a Persian context hint describing the partial intent and the
+     * pending question, so the model can complete the intent from the answer.
+     */
+    protected function followUpContext(PendingInteraction $pending): ?string
+    {
+        $partial = is_array($pending->partial_intent) ? $pending->partial_intent : [];
+        $bits = [];
+        if (! empty($partial['transaction_type']) && $partial['transaction_type'] !== 'unknown') {
+            $bits[] = 'نوع: '.$partial['transaction_type'];
+        }
+        if (! empty($partial['amount'])) {
+            $bits[] = 'مبلغ: '.$partial['amount'];
+        }
+        if (! empty($partial['counterparty']['name'])) {
+            $bits[] = 'طرف حساب: '.$partial['counterparty']['name'];
+        }
+
+        $context = $bits === []
+            ? 'پیام جدید کاربر، پاسخ به سؤال قبلی است.'
+            : 'پیام جدید کاربر، پاسخ به سؤال قبلی است. قصد ناتمام تا اینجا: '.implode('، ', $bits).'.';
+
+        if (! empty($pending->question)) {
+            $context .= ' سؤال قبلی: «'.$pending->question.'».';
+        }
+
+        $context .= ' پاسخ جدید را با همین زمینه تفسیر کن و یک قصد تراکنش کامل تحویل بده.';
+
+        return $context;
+    }
+
+    protected function clarifyingQuestion(TransactionIntent $intent, ?string $field): string
+    {
+        return match ($field) {
+            'amount' => __('messages.clarify.amount'),
+            'counterparty' => __('messages.clarify.counterparty'),
+            'transaction_date' => __('messages.clarify.date'),
+            'due_date' => __('messages.clarify.due_date'),
+            'transaction_type' => __('messages.clarify.type'),
+            default => __('messages.clarify.type'),
+        };
+    }
+
+    protected function missingField(TransactionIntent $intent): ?string
+    {
+        foreach (['amount', 'counterparty', 'transaction_date', 'due_date', 'transaction_type'] as $field) {
+            if (in_array($field, $intent->missingInformation, true)) {
+                return $field;
+            }
+        }
+
+        if ($intent->type === TransactionType::Unknown) {
+            return 'transaction_type';
+        }
+
+        return null;
+    }
+
+    protected function recordFailure(IntentExtractionException $e, string $requestType, ?User $user): void
+    {
+        try {
+            $this->recordAiRequest->record(
+                new AIResponse(intent: null, rawContent: '', model: (string) config('ai.model', 'gpt-4o-mini')),
+                $requestType,
+                success: false,
+                error: $e->getMessage(),
+                user: $user,
+            );
+        } catch (\Throwable $recordError) {
+            // Telemetry must never break the user-facing flow.
+            Log::channel('ai')->warning('Failed to record AI failure telemetry', [
+                'error' => $recordError->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Send a reply and record it as an assistant turn. Best-effort send: a
+     * platform failure is logged, never surfaced as an internal detail.
+     */
+    protected function reply(MessagingPlatform $platform, User $user, string $chatId, string $text, ReplyKeyboard|InlineKeyboard|null $keyboard = null): void
+    {
+        try {
+            $platform->sendText($chatId, $text, $keyboard);
+        } catch (PlatformException $e) {
+            Log::channel('messaging')->warning('Reply send failed', ['error' => $e->getMessage()]);
+        }
+
+        $this->conversations->recordAssistant($user, $text);
+    }
+
+    protected function answer(MessagingPlatform $platform, string $callbackId): void
+    {
+        if ($callbackId === '') {
+            return;
+        }
+
+        try {
+            $platform->answerCallback($callbackId);
+        } catch (PlatformException $e) {
+            Log::channel('messaging')->warning('Callback ack failed', ['error' => $e->getMessage()]);
+        }
+    }
+
+    protected function primaryKeyboard(): ReplyKeyboard
+    {
+        return ReplyKeyboard::grid([
+            __('messages.menu.balance'),
+            __('messages.menu.help'),
+            __('messages.menu.cancel'),
+        ], perRow: 2);
+    }
+
+    /**
+     * Map a reply-keyboard label tap to its command (the labels carry no slash).
+     */
+    protected function menuCommandFromText(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        return match (trim($text)) {
+            __('messages.menu.help') => 'help',
+            __('messages.menu.balance') => 'balance',
+            __('messages.menu.cancel') => 'cancel',
+            default => null,
+        };
+    }
+
+    /**
+     * The argument after a slash command ("/link ABCD" → "ABCD").
+     */
+    protected function commandArgument(?string $text): ?string
+    {
+        if ($text === null) {
+            return null;
+        }
+
+        $parts = preg_split('/\s+/', trim($text));
+        if (! is_array($parts) || count($parts) < 2) {
+            return null;
+        }
+
+        $argument = trim(implode(' ', array_slice($parts, 1)));
+
+        return $argument === '' ? null : $argument;
+    }
+
+    protected function currentAccount(User $user, IncomingMessage $message): MessagingAccount
+    {
+        return MessagingAccount::query()
+            ->where('user_id', $user->id)
+            ->where('platform', $message->platform->value)
+            ->where('external_user_id', $message->externalUserId)
+            ->firstOrFail();
+    }
+
+    protected function generateLinkCode(User $user, $platform)
+    {
+        return ($this->generateLinkCode)($user, $platform);
+    }
+
+    protected function redeemLinkCode(MessagingAccount $account, string $code)
+    {
+        return ($this->redeemLinkCode)($account, $code);
     }
 }

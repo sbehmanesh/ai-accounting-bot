@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\CounterpartyBalanceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class CounterpartyBalance extends Model
 {
-    /** @use HasFactory<\Database\Factories\CounterpartyBalanceFactory> */
+    /** @use HasFactory<CounterpartyBalanceFactory> */
     use HasFactory;
 
     protected $fillable = [

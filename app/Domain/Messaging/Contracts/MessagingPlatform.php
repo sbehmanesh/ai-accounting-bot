@@ -2,11 +2,13 @@
 
 namespace App\Domain\Messaging\Contracts;
 
+use App\Domain\Messaging\Bale\BalePlatform;
 use App\Domain\Messaging\IncomingMessage;
 use App\Domain\Messaging\InlineKeyboard;
 use App\Domain\Messaging\MediaRef;
 use App\Domain\Messaging\OutboundMessage;
 use App\Domain\Messaging\ReplyKeyboard;
+use App\Domain\Messaging\Telegram\TelegramPlatform;
 use App\Enums\Platform;
 use Illuminate\Http\Request;
 
@@ -14,8 +16,8 @@ use Illuminate\Http\Request;
  * Platform-neutral messaging transport (Decision 5; spec: messaging-platforms
  * "Common messaging abstraction").
  *
- * Domain code depends only on this interface; {@see \App\Domain\Messaging\Telegram\TelegramPlatform}
- * and {@see \App\Domain\Messaging\Bale\BalePlatform} are the two HTTP-client
+ * Domain code depends only on this interface; {@see TelegramPlatform}
+ * and {@see BalePlatform} are the two HTTP-client
  * implementations. Adding a platform is a new implementation + a Platform enum
  * case — no domain change.
  *

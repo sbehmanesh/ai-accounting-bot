@@ -14,8 +14,7 @@ final class OutboundMessage
         public readonly ReplyKeyboard|InlineKeyboard|null $keyboard = null,
         public readonly ?int $replyToMessageId = null,
         public readonly ?string $parseMode = null,
-    ) {
-    }
+    ) {}
 
     public static function text(string $chatId, string $text): self
     {

@@ -14,8 +14,7 @@ final class RedeemLinkResult
         public readonly bool $invalid = false,
         public readonly bool $alreadyLinked = false,
         public readonly ?MessagingAccount $messagingAccount = null,
-    ) {
-    }
+    ) {}
 
     public static function linked(MessagingAccount $account): self
     {

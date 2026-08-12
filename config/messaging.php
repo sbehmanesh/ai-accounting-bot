@@ -31,24 +31,24 @@ return [
     'platforms' => [
 
         'telegram' => [
-            'bot_token'        => env('TELEGRAM_BOT_TOKEN'),
-            'api_base'         => env('TELEGRAM_API_BASE', 'https://api.telegram.org'),
+            'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+            'api_base' => env('TELEGRAM_API_BASE', 'https://api.telegram.org'),
             // The Telegram route is fixed; security is the secret_token header.
-            'webhook_path'     => env('TELEGRAM_WEBHOOK_PATH', 'webhooks/telegram'),
-            'webhook_secret'   => env('TELEGRAM_WEBHOOK_SECRET'),
+            'webhook_path' => env('TELEGRAM_WEBHOOK_PATH', 'webhooks/telegram'),
+            'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
             // Header Telegram echoes back when a secret_token was registered.
-            'secret_header'    => 'X-Telegram-Bot-Api-Secret-Token',
-            'allowed_updates'  => ['message', 'callback_query'],
+            'secret_header' => 'X-Telegram-Bot-Api-Secret-Token',
+            'allowed_updates' => ['message', 'callback_query'],
         ],
 
         'bale' => [
-            'bot_token'        => env('BALE_BOT_TOKEN'),
-            'api_base'         => env('BALE_API_BASE', 'https://tapi.bale.ai'),
+            'bot_token' => env('BALE_BOT_TOKEN'),
+            'api_base' => env('BALE_API_BASE', 'https://tapi.bale.ai'),
             // Bale has no webhook secret, so the path must be unguessable.
-            'webhook_path'     => env('BALE_WEBHOOK_PATH', 'webhooks/bale'),
+            'webhook_path' => env('BALE_WEBHOOK_PATH', 'webhooks/bale'),
             // Optional Bale egress IP allowlist (comma-separated).
-            'ip_allowlist'     => array_filter(array_map('trim', explode(',', (string) env('BALE_WEBHOOK_IP_ALLOWLIST', '')))),
-            'allowed_updates'  => ['message', 'callback_query'],
+            'ip_allowlist' => array_filter(array_map('trim', explode(',', (string) env('BALE_WEBHOOK_IP_ALLOWLIST', '')))),
+            'allowed_updates' => ['message', 'callback_query'],
         ],
     ],
 
@@ -68,7 +68,7 @@ return [
 
     'link' => [
         'code_ttl_minutes' => (int) env('MESSAGING_LINK_CODE_TTL_MINUTES', 10),
-        'code_length'      => (int) env('MESSAGING_LINK_CODE_LENGTH', 6),
+        'code_length' => (int) env('MESSAGING_LINK_CODE_LENGTH', 6),
     ],
 
     /*
@@ -80,20 +80,20 @@ return [
     */
 
     'media' => [
-        'disk'             => env('MESSAGING_MEDIA_DISK', 'media-tmp'),
+        'disk' => env('MESSAGING_MEDIA_DISK', 'media-tmp'),
         // Temp files older than this are purged by the scheduled cleanup command.
         'retention_minutes' => (int) env('MESSAGING_MEDIA_RETENTION_MINUTES', 60),
 
         'limits' => [
             'image' => [
-                'max_size'         => (int) env('MESSAGING_IMAGE_MAX_SIZE', 10 * 1024 * 1024), // 10 MB
-                'allowed_mime'     => ['image/jpeg', 'image/png', 'image/webp'],
-                'max_width'        => (int) env('MESSAGING_IMAGE_MAX_WIDTH', 4096),
-                'max_height'       => (int) env('MESSAGING_IMAGE_MAX_HEIGHT', 4096),
+                'max_size' => (int) env('MESSAGING_IMAGE_MAX_SIZE', 10 * 1024 * 1024), // 10 MB
+                'allowed_mime' => ['image/jpeg', 'image/png', 'image/webp'],
+                'max_width' => (int) env('MESSAGING_IMAGE_MAX_WIDTH', 4096),
+                'max_height' => (int) env('MESSAGING_IMAGE_MAX_HEIGHT', 4096),
             ],
             'audio' => [
-                'max_size'         => (int) env('MESSAGING_AUDIO_MAX_SIZE', 20 * 1024 * 1024), // 20 MB
-                'allowed_mime'     => ['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav'],
+                'max_size' => (int) env('MESSAGING_AUDIO_MAX_SIZE', 20 * 1024 * 1024), // 20 MB
+                'allowed_mime' => ['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav'],
                 'max_duration_sec' => (int) env('MESSAGING_AUDIO_MAX_DURATION', 300), // 5 min
             ],
         ],

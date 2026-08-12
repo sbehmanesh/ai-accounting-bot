@@ -20,6 +20,5 @@ final class MediaRef
         public readonly ?string $mimeType = null,
         public readonly ?int $size = null,
         public readonly ?int $duration = null,
-    ) {
-    }
+    ) {}
 }

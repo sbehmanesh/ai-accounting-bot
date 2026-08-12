@@ -2,6 +2,7 @@
 
 namespace App\AI\Prompts;
 
+use App\Domain\AI\IntentValidator;
 use App\DTOs\ContentPart;
 use App\Enums\TransactionType;
 use Carbon\Carbon;
@@ -15,7 +16,7 @@ use Carbon\Carbon;
  * written), analyze audio/image/text, extract entities, infer relative dates,
  * detect ambiguity, avoid inventing missing values, distinguish observed /
  * inferred / uncertain information, and return structured JSON. The JSON schema
- * is provided as a guardrail; {@see \App\Domain\AI\IntentValidator} is the
+ * is provided as a guardrail; {@see IntentValidator} is the
  * authoritative validator regardless of model adherence (Decision 3).
  */
 class TransactionAnalysisPrompt

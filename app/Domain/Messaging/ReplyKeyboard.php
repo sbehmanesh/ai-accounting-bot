@@ -17,8 +17,7 @@ final class ReplyKeyboard
         public readonly array $rows,
         public readonly bool $resize = true,
         public readonly bool $oneTime = false,
-    ) {
-    }
+    ) {}
 
     /**
      * Build a keyboard from a flat list of buttons, laid out N-per-row.

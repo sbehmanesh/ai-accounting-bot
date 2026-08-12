@@ -3,6 +3,8 @@
 namespace App\Domain\Messaging\Telegram;
 
 use App\Domain\Messaging\HttpBotPlatform;
+use App\Domain\Messaging\InlineKeyboard;
+use App\Domain\Messaging\ReplyKeyboard;
 use App\Enums\Platform;
 use Illuminate\Http\Request;
 
@@ -55,9 +57,9 @@ class TelegramPlatform extends HttpBotPlatform
         return (string) config('messaging.platforms.telegram.bot_token', '');
     }
 
-    protected function renderKeyboard(\App\Domain\Messaging\ReplyKeyboard|\App\Domain\Messaging\InlineKeyboard $keyboard): array
+    protected function renderKeyboard(ReplyKeyboard|InlineKeyboard $keyboard): array
     {
-        if ($keyboard instanceof \App\Domain\Messaging\ReplyKeyboard) {
+        if ($keyboard instanceof ReplyKeyboard) {
             if ($keyboard->isEmpty()) {
                 return ['remove_keyboard' => true];
             }

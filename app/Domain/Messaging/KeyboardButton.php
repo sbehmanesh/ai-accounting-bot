@@ -14,8 +14,7 @@ final class KeyboardButton
     public function __construct(
         public readonly string $text,
         public readonly ?string $callbackData = null,
-    ) {
-    }
+    ) {}
 
     public static function text(string $text): self
     {

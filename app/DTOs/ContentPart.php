@@ -16,8 +16,7 @@ final class ContentPart
         public readonly ?string $text,
         public readonly ?string $base64,
         public readonly ?string $mimeType,
-    ) {
-    }
+    ) {}
 
     public static function text(string $text): self
     {

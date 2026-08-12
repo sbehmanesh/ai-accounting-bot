@@ -6,6 +6,7 @@ use App\AI\Prompts\TransactionAnalysisPrompt;
 use App\Domain\AI\Contracts\MultimodalAI;
 use App\DTOs\AIRequest;
 use App\DTOs\AIResponse;
+use App\DTOs\ContentPart;
 use Illuminate\Support\Facades\Log;
 use OpenAI;
 use OpenAI\Contracts\ClientContract;
@@ -36,8 +37,7 @@ class OpenAiCompatibleAI implements MultimodalAI
         private readonly TransactionAnalysisPrompt $prompt,
         private readonly IntentValidator $validator,
         private readonly ?ClientInterface $httpClient = null,
-    ) {
-    }
+    ) {}
 
     /**
      * @throws IntentExtractionException
@@ -59,6 +59,7 @@ class OpenAiCompatibleAI implements MultimodalAI
                     throw $this->providerError($e);
                 }
                 $this->backoff($attempt);
+
                 continue;
             } catch (ErrorException $e) {
                 // Non-retriable API error (4xx) — don't waste attempts.
@@ -81,7 +82,7 @@ class OpenAiCompatibleAI implements MultimodalAI
     protected function payload(AIRequest $request): array
     {
         $content = array_map(
-            fn (\App\DTOs\ContentPart $part): array => $this->prompt->toOpenAiContentPart($part),
+            fn (ContentPart $part): array => $this->prompt->toOpenAiContentPart($part),
             array_values($request->parts),
         );
 

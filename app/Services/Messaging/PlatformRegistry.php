@@ -23,8 +23,7 @@ class PlatformRegistry
     public function __construct(
         private readonly TelegramPlatform $telegram,
         private readonly BalePlatform $bale,
-    ) {
-    }
+    ) {}
 
     /**
      * @return list<Platform>

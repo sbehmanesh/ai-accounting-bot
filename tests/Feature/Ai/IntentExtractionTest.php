@@ -218,10 +218,9 @@ class IntentExtractionTest extends TestCase
         return new OpenAiCompatibleAI(
             $this->app->make(TransactionAnalysisPrompt::class),
             $this->app->make(IntentValidator::class),
-            new class($responder) implements ClientInterface {
-                public function __construct(private readonly \Closure $responder)
-                {
-                }
+            new class($responder) implements ClientInterface
+            {
+                public function __construct(private readonly \Closure $responder) {}
 
                 public function sendRequest(RequestInterface $request): ResponseInterface
                 {
@@ -287,6 +286,4 @@ class IntentExtractionTest extends TestCase
 /**
  * A transport-level failure (PSR-18) → wrapped by the SDK as TransporterException.
  */
-class TestTransportException extends \RuntimeException implements ClientExceptionInterface
-{
-}
+class TestTransportException extends \RuntimeException implements ClientExceptionInterface {}

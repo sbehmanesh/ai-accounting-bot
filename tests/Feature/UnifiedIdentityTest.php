@@ -6,9 +6,9 @@ use App\Actions\GenerateLinkCode;
 use App\Actions\LinkPlatformIdentity;
 use App\Actions\RedeemLinkCode;
 use App\Actions\ResolveUserFromUpdate;
-use App\DTOs\LinkResult;
 use App\Enums\Platform;
 use App\Models\MessagingAccount;
+use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -219,7 +219,7 @@ class UnifiedIdentityTest extends TestCase
 
         $u2 = $resolver(Platform::Bale, 'bale-1', null, null);
         // Give U2 real history so it must not be dropped silently.
-        \App\Models\Transaction::factory()->for($u2)->create();
+        Transaction::factory()->for($u2)->create();
 
         /** @var MessagingAccount $baleAccount */
         $baleAccount = MessagingAccount::query()->where('platform', 'bale')->sole();

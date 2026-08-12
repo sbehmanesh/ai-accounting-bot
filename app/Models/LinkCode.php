@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\LinkCodeFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class LinkCode extends Model
 {
-    /** @use HasFactory<\Database\Factories\LinkCodeFactory> */
+    /** @use HasFactory<LinkCodeFactory> */
     use HasFactory;
 
     protected $fillable = [

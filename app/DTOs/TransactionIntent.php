@@ -2,6 +2,7 @@
 
 namespace App\DTOs;
 
+use App\Domain\AI\IntentValidator;
 use App\Enums\TransactionType;
 use Carbon\Carbon;
 
@@ -36,8 +37,7 @@ final class TransactionIntent
         public readonly bool $requiresConfirmation = false,
         public readonly array $missingInformation = [],
         public readonly array $evidence = [],
-    ) {
-    }
+    ) {}
 
     /**
      * Ambiguous / incomplete intent that must be clarified, not confirmed.
@@ -45,5 +45,49 @@ final class TransactionIntent
     public function isAmbiguous(): bool
     {
         return $this->requiresConfirmation || $this->missingInformation !== [];
+    }
+
+    /**
+     * Serialize to the model-output schema shape for storage in
+     * `pending_interactions.partial_intent`, so the persisted copy can be
+     * re-validated by {@see IntentValidator} on confirm (Decision 3 / Decision
+     * 13). Dates become ISO date strings; counterparty keeps its object shape.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'intent' => $this->intent,
+            'transaction_type' => $this->type->value,
+            'amount' => $this->amount,
+            'currency' => $this->currency,
+            'counterparty' => $this->counterparty !== null ? [
+                'name' => $this->counterparty->name,
+                'confidence' => $this->counterparty->confidence,
+                'inferred' => $this->counterparty->inferred,
+            ] : null,
+            'transaction_date' => $this->transactionDate?->toDateString(),
+            'due_date' => $this->dueDate?->toDateString(),
+            'description' => $this->description,
+            'confidence' => $this->confidence,
+            'requires_confirmation' => $this->requiresConfirmation,
+            'missing_information' => $this->missingInformation,
+            'evidence' => $this->evidence,
+        ];
+    }
+
+    /**
+     * Reconstruct a validated intent from a stored partial_intent payload.
+     *
+     * The stored array is re-run through {@see IntentValidator} so the same
+     * authoritative gate that vetted the live model output vets the persisted
+     * copy before any business logic (e.g. confirmation) consumes it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromValidatedArray(array $data, IntentValidator $validator): self
+    {
+        return $validator->validate($data);
     }
 }

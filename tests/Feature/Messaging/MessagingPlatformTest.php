@@ -9,7 +9,9 @@ use App\Domain\Messaging\ReplyKeyboard;
 use App\Domain\Messaging\Telegram\TelegramPlatform;
 use App\Enums\MediaType;
 use App\Enums\Platform;
+use App\Services\Messaging\PlatformRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Tests\TestCase;
 
 /**
@@ -257,7 +259,7 @@ class MessagingPlatformTest extends TestCase
 
     public function test_platform_registry_resolves_each_platform(): void
     {
-        $registry = app(\App\Services\Messaging\PlatformRegistry::class);
+        $registry = app(PlatformRegistry::class);
 
         $this->assertSame(Platform::Telegram, $registry->for(Platform::Telegram)->platform());
         $this->assertSame(Platform::Bale, $registry->for(Platform::Bale)->platform());
@@ -298,9 +300,9 @@ class MessagingPlatformTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function makeJsonRequest(array $payload): \Illuminate\Http\Request
+    private function makeJsonRequest(array $payload): Request
     {
-        return \Illuminate\Http\Request::create(
+        return Request::create(
             '/webhooks/telegram',
             'POST',
             [],

@@ -20,17 +20,16 @@ class RecordAiRequest
 {
     public function __construct(
         private readonly AiCostCalculator $costCalculator,
-    ) {
-    }
+    ) {}
 
     /**
      * Record an AI request telemetry row.
      *
      * @param  AIResponse  $response  The parsed AI response with token usage.
-     * @param  string      $requestType  'text', 'image', or 'audio'.
-     * @param  bool        $success  Whether the call succeeded.
-     * @param  string|null $error  Error message on failure, null on success.
-     * @param  User|null   $user  The user who initiated the request (may be null for anonymous).
+     * @param  string  $requestType  'text', 'image', or 'audio'.
+     * @param  bool  $success  Whether the call succeeded.
+     * @param  string|null  $error  Error message on failure, null on success.
+     * @param  User|null  $user  The user who initiated the request (may be null for anonymous).
      */
     public function record(
         AIResponse $response,

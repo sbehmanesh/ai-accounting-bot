@@ -18,8 +18,7 @@ final class LinkResult
         public readonly bool $alreadyOwned = false,
         public readonly bool $alreadyLinked = false,
         public readonly ?MessagingAccount $messagingAccount = null,
-    ) {
-    }
+    ) {}
 
     /**
      * The identity was attached (or freshly created) for the user.

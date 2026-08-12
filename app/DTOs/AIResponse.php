@@ -21,6 +21,5 @@ final class AIResponse
         public readonly int $completionTokens = 0,
         public readonly int $totalTokens = 0,
         public readonly float $latencyMs = 0.0,
-    ) {
-    }
+    ) {}
 }

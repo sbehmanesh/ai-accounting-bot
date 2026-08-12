@@ -18,9 +18,9 @@ class AiCostCalculator
      *
      * @param  string  $model  The model name used (e.g. "gpt-4o-mini").
      * @param  string  $requestType  'text', 'image', or 'audio'.
-     * @param  int     $promptTokens  Number of prompt (input) tokens.
-     * @param  int     $completionTokens  Number of completion (output) tokens.
-     * @return float  Estimated cost in USD (rounded to 9 decimal places).
+     * @param  int  $promptTokens  Number of prompt (input) tokens.
+     * @param  int  $completionTokens  Number of completion (output) tokens.
+     * @return float Estimated cost in USD (rounded to 9 decimal places).
      */
     public function calculate(
         string $model,

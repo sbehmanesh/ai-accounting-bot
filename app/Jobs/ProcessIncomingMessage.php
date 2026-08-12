@@ -3,8 +3,6 @@
 namespace App\Jobs;
 
 use App\Actions\HandleIncomingMessage;
-use App\Domain\Messaging\Contracts\MessagingPlatform;
-use App\Domain\Messaging\IncomingMessage;
 use App\Enums\Platform;
 use App\Models\User;
 use App\Services\Messaging\PlatformRegistry;
@@ -50,8 +48,7 @@ class ProcessIncomingMessage implements ShouldQueue
         public readonly array $payload,
         public readonly string $chatId,
         public readonly ?string $interactionId = null,
-    ) {
-    }
+    ) {}
 
     public function handle(PlatformRegistry $registry, HandleIncomingMessage $handler): void
     {

@@ -1,42 +1,43 @@
 <?php
 
+use App\Domain\AI\Contracts\MultimodalAI;
+
 /**
  * Application-level AI configuration (Decision 1).
  *
  * This is the single source of truth for the AI provider. All application code
- * depends on the {@see \App\Domain\AI\Contracts\MultimodalAI} interface; the
+ * depends on the {@see MultimodalAI} interface; the
  * concrete OpenAI-compatible implementation reads its values from here. The
  * published config/openai.php from openai-php/laravel is intentionally left as
  * the package default and is *not* the canonical config for this app — this file
  * is. The OpenAiCompatibleAI provider builds its own SDK client from these
  * values so a swap of provider/model is a pure config change.
  */
-
 $priceTable = [
     // Per 1,000,000 tokens, in USD. Keys are model names; a `default` fallback is
     // used when the active model is not listed. Modality maps to the metered side:
     // text/image input billed at the model's input rate, audio input typically
     // metered at its own rate. These are operator-tunable estimates (Decision 11).
     'default' => [
-        'input'  => 1.00,
+        'input' => 1.00,
         'output' => 4.00,
-        'audio'  => 4.00,
+        'audio' => 4.00,
     ],
     'gpt-4o' => [
-        'input'  => 2.50,
+        'input' => 2.50,
         'output' => 10.00,
-        'audio'  => 40.00,
+        'audio' => 40.00,
     ],
     'gpt-4o-mini' => [
-        'input'  => 0.15,
+        'input' => 0.15,
         'output' => 0.60,
-        'audio'  => 10.00,
+        'audio' => 10.00,
     ],
     'gemini-2.5-flash' => [
-        'input'  => 0.30,
+        'input' => 0.30,
         'output' => 2.50,
-        'audio'  => 0.30
-    ]
+        'audio' => 0.30,
+    ],
 ];
 
 return [
@@ -51,17 +52,17 @@ return [
     */
 
     'base_uri' => env('OPENAI_BASE_URI', env('OPENAI_BASE_URL', 'https://api.openai.com/v1')),
-    'api_key'  => env('OPENAI_API_KEY'),
+    'api_key' => env('OPENAI_API_KEY'),
 
     /*
     |--------------------------------------------------------------------------
     | Model & request behaviour
     */
 
-    'model'        => env('OPENAI_MODEL', 'gpt-4o-mini'),
-    'timeout'      => (int) env('OPENAI_TIMEOUT', 60),
-    'max_retries'  => (int) env('OPENAI_MAX_RETRIES', 2),
-    'backoff_ms'   => (int) env('OPENAI_BACKOFF_MS', 500),
+    'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
+    'timeout' => (int) env('OPENAI_TIMEOUT', 60),
+    'max_retries' => (int) env('OPENAI_MAX_RETRIES', 2),
+    'backoff_ms' => (int) env('OPENAI_BACKOFF_MS', 500),
 
     /*
     |--------------------------------------------------------------------------
@@ -73,7 +74,7 @@ return [
     */
 
     'modalities' => [
-        'text'  => true,
+        'text' => true,
         'image' => (bool) env('OPENAI_ENABLE_IMAGE', true),
         'audio' => (bool) env('OPENAI_ENABLE_AUDIO', true),
     ],
@@ -91,13 +92,13 @@ return [
     */
 
     'currency' => env('OPENAI_PRICE_CURRENCY', 'USD'),
-    'prices'   => $priceTable,
+    'prices' => $priceTable,
 
     /*
     |--------------------------------------------------------------------------
     | JSON schema name/version for structured intent output (Decision 3)
     */
 
-    'intent_schema_name'    => 'transaction_intent',
-    'intent_schema_strict'  => (bool) env('OPENAI_INTENT_STRICT_SCHEMA', true),
+    'intent_schema_name' => 'transaction_intent',
+    'intent_schema_strict' => (bool) env('OPENAI_INTENT_STRICT_SCHEMA', true),
 ];

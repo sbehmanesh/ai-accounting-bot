@@ -29,8 +29,7 @@ final class IncomingMessage
         public readonly ?string $displayName = null,
         public readonly int|string|null $replyToMessageId = null,
         public readonly ?CallbackQuery $callbackQuery = null,
-    ) {
-    }
+    ) {}
 
     public function hasMedia(): bool
     {

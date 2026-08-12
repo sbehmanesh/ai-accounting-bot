@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ConversationRole;
 use App\Enums\Platform;
+use Database\Factories\ConversationMessageFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ConversationMessage extends Model
 {
-    /** @use HasFactory<\Database\Factories\ConversationMessageFactory> */
+    /** @use HasFactory<ConversationMessageFactory> */
     use HasFactory;
 
     protected $fillable = [

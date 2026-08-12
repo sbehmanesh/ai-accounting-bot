@@ -16,6 +16,5 @@ final class CallbackQuery
         public readonly int|string $messageId,
         /** The external user id of whoever tapped. */
         public readonly ?string $fromExternalUserId = null,
-    ) {
-    }
+    ) {}
 }

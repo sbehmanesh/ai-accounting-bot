@@ -25,7 +25,7 @@ class ObservabilityTest extends TestCase
 
     public function test_calculates_cost_for_known_model(): void
     {
-        $calculator = new AiCostCalculator();
+        $calculator = new AiCostCalculator;
 
         // gpt-4o-mini: input $0.15/M, output $0.60/M
         $cost = $calculator->calculate('gpt-4o-mini', 'text', 1000, 500);
@@ -36,7 +36,7 @@ class ObservabilityTest extends TestCase
 
     public function test_calculates_cost_for_audio_modality(): void
     {
-        $calculator = new AiCostCalculator();
+        $calculator = new AiCostCalculator;
 
         // gpt-4o-mini: audio $10.00/M, output $0.60/M
         $cost = $calculator->calculate('gpt-4o-mini', 'audio', 2000, 300);
@@ -47,7 +47,7 @@ class ObservabilityTest extends TestCase
 
     public function test_falls_back_to_default_prices(): void
     {
-        $calculator = new AiCostCalculator();
+        $calculator = new AiCostCalculator;
 
         // Unknown model uses default: input $1.00/M, output $4.00/M
         $cost = $calculator->calculate('unknown-model', 'text', 100, 50);
@@ -58,7 +58,7 @@ class ObservabilityTest extends TestCase
 
     public function test_zero_tokens_returns_zero_cost(): void
     {
-        $calculator = new AiCostCalculator();
+        $calculator = new AiCostCalculator;
 
         $cost = $calculator->calculate('gpt-4o-mini', 'text', 0, 0);
 
@@ -67,7 +67,7 @@ class ObservabilityTest extends TestCase
 
     public function test_image_modality_uses_input_rate(): void
     {
-        $calculator = new AiCostCalculator();
+        $calculator = new AiCostCalculator;
 
         // gpt-4o: input $2.50/M, output $10.00/M
         $cost = $calculator->calculate('gpt-4o', 'image', 500, 200);

@@ -3,10 +3,10 @@
 namespace Tests\Feature;
 
 use App\Jobs\ProcessIncomingMessage;
-use App\Models\WebhookUpdate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -167,7 +167,7 @@ class WebhookIngressTest extends TestCase
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function postTelegram(array $payload, bool|string $secret = true): \Illuminate\Testing\TestResponse
+    private function postTelegram(array $payload, bool|string $secret = true): TestResponse
     {
         $headers = [];
         if ($secret === true) {

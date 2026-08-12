@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\AiRequest;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -90,7 +91,7 @@ class AiUsage extends Command
     /**
      * Resolve the start of the reporting window.
      */
-    private function resolveSince(): ?\Carbon\Carbon
+    private function resolveSince(): ?Carbon
     {
         $days = $this->option('days');
         if ($days !== null) {
@@ -99,7 +100,7 @@ class AiUsage extends Command
 
         $since = $this->option('since');
         if ($since !== null) {
-            $parsed = \Carbon\Carbon::parse($since);
+            $parsed = Carbon::parse($since);
             if ($parsed->isFuture()) {
                 $this->warn('--since is in the future; using now instead.');
                 $parsed = now();

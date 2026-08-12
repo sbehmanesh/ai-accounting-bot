@@ -18,8 +18,7 @@ final class AIRequest
         public readonly array $parts,
         public readonly ?string $context = null,
         public readonly string $locale = 'fa',
-    ) {
-    }
+    ) {}
 
     /**
      * The media parts (image/audio) only, in order.

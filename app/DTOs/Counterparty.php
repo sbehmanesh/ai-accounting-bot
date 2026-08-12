@@ -15,6 +15,5 @@ final class Counterparty
         public readonly string $name,
         public readonly float $confidence = 1.0,
         public readonly bool $inferred = false,
-    ) {
-    }
+    ) {}
 }
