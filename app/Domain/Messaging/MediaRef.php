@@ -21,4 +21,15 @@ final class MediaRef
         public readonly ?int $size = null,
         public readonly ?int $duration = null,
     ) {}
+
+    public function __toString()
+    {
+        return 'MediaRef:('.PHP_EOL.
+            '-fileId:'.$this->fileId.PHP_EOL.
+            '-mimeType:'.$this->mimeType.PHP_EOL.
+            '-size:'.$this->size.PHP_EOL.
+            '-duration:'.$this->duration.PHP_EOL.
+            '-type:'.$this->type->value.PHP_EOL.
+            ')'.PHP_EOL;
+    }
 }
