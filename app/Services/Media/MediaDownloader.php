@@ -99,8 +99,13 @@ class MediaDownloader
         $limits = config("messaging.media.limits.{$ref->type->value}");
         $allowedMime = is_array($limits) ? ($limits['allowed_mime'] ?? []) : [];
 
-        if ($ref->mimeType !== null && $ref->mimeType !== '' && ! in_array($ref->mimeType, $allowedMime, true)) {
-            throw new MediaValidationException('errors.media_unsupported');
+        if ($ref->mimeType !== null && $ref->mimeType !== '') {
+            $refMimeNotAllowed = collect($allowedMime)
+                ->filter(fn($mime) => str_contains($ref->mimeType, $mime))
+                ->isEmpty();
+            if($refMimeNotAllowed){
+                throw new MediaValidationException('errors.media_unsupported');
+            }
         }
     }
 
