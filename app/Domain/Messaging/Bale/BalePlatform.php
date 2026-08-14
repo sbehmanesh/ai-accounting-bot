@@ -15,8 +15,9 @@ use Illuminate\Http\Request;
  *
  * Bale exposes no webhook shared-secret, so verification is structural
  * (unguessable route path + real Update shape) plus an optional IP allowlist
- * (Decision 6). Keyboards render to Bale's wrapped reply_markup shape
- * (`ReplyKeyboardMarkup` / `InlineKeyboardMarkup`).
+ * (Decision 6). Keyboards render to the bare modern reply_markup shape —
+ * `inline_keyboard` / `keyboard` / `remove_keyboard` — identical to Telegram's
+ * native shape, which is what the Bale Bot API accepts.
  */
 class BalePlatform extends HttpBotPlatform
 {
@@ -68,22 +69,16 @@ class BalePlatform extends HttpBotPlatform
     {
         if ($keyboard instanceof ReplyKeyboard) {
             if ($keyboard->isEmpty()) {
-                return ['ReplyKeyboardRemove' => ['remove_keyboard' => true]];
+                return ['remove_keyboard' => true];
             }
 
             return [
-                'ReplyKeyboardMarkup' => [
-                    'keyboard' => $this->buttonRows($keyboard),
-                    'resize_keyboard' => $keyboard->resize,
-                    'one_time_keyboard' => $keyboard->oneTime,
-                ],
+                'keyboard' => $this->buttonRows($keyboard),
+                'resize_keyboard' => $keyboard->resize,
+                'one_time_keyboard' => $keyboard->oneTime,
             ];
         }
 
-        return [
-            'InlineKeyboardMarkup' => [
-                'inline_keyboard' => $this->buttonRows($keyboard),
-            ],
-        ];
+        return ['inline_keyboard' => $this->buttonRows($keyboard)];
     }
 }

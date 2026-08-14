@@ -171,18 +171,20 @@ class MessagingPlatformTest extends TestCase
         $this->assertSame('✖️ لغو', $rendered['inline_keyboard'][0][1]['text']);
     }
 
-    public function test_bale_renders_wrapped_reply_markup(): void
+    public function test_bale_renders_bare_reply_markup(): void
     {
-        $kb = ReplyKeyboard::grid(['📚 راهنما', '💰 باقی‌مانده'], perRow: 2);
+        $kb = ReplyKeyboard::grid(['📚 راهنما', '💰 باقی‌مانده', '✖️ لغو'], perRow: 2);
 
         $rendered = $this->renderPrivate($this->bale(), $kb);
 
-        // Bale wraps the markup under its own key.
-        $this->assertArrayHasKey('ReplyKeyboardMarkup', $rendered);
-        $this->assertArrayHasKey('keyboard', $rendered['ReplyKeyboardMarkup']);
+        // Bale accepts the same bare reply_markup shape as Telegram.
+        $this->assertArrayHasKey('keyboard', $rendered);
+        $this->assertTrue($rendered['resize_keyboard']);
+        $this->assertCount(2, $rendered['keyboard']);
+        $this->assertSame('📚 راهنما', $rendered['keyboard'][0][0]['text']);
     }
 
-    public function test_bale_renders_wrapped_inline_keyboard(): void
+    public function test_bale_renders_inline_keyboard(): void
     {
         $kb = InlineKeyboard::make([
             [KeyboardButton::callback('✅ تأیید', 'confirm')],
@@ -190,8 +192,8 @@ class MessagingPlatformTest extends TestCase
 
         $rendered = $this->renderPrivate($this->bale(), $kb);
 
-        $this->assertArrayHasKey('InlineKeyboardMarkup', $rendered);
-        $this->assertSame('confirm', $rendered['InlineKeyboardMarkup']['inline_keyboard'][0][0]['callback_data']);
+        $this->assertArrayHasKey('inline_keyboard', $rendered);
+        $this->assertSame('confirm', $rendered['inline_keyboard'][0][0]['callback_data']);
     }
 
     public function test_telegram_accepts_a_correctly_signed_webhook(): void
