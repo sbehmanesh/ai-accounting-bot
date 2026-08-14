@@ -15,6 +15,8 @@ use App\Domain\Messaging\MediaRef;
 use App\Domain\Messaging\OutboundMessage;
 use App\Domain\Messaging\ReplyKeyboard;
 use App\DTOs\AIResponse;
+use App\DTOs\DispatchResult;
+use App\Enums\DispatchType;
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
 use App\Enums\Platform;
@@ -55,6 +57,12 @@ class TransactionEditFlowTest extends TestCase
 
         $this->ai = Mockery::mock(MultimodalAI::class);
         $this->app->instance(MultimodalAI::class, $this->ai);
+
+        // Every new message is dispatch-classified before the transaction
+        // path; route everything to `transaction` by default (Mockery allows
+        // zero invocations, so callback-only tests are unaffected).
+        $this->ai->shouldReceive('classifyDispatch')
+            ->andReturn($this->dispatchResponse(DispatchType::Transaction));
 
         $this->handler = $this->app->make(HandleIncomingMessage::class);
     }
@@ -413,6 +421,18 @@ class TransactionEditFlowTest extends TestCase
             chatId: 'chat-edit-1',
             messageId: 3001,
             text: $text,
+        );
+    }
+
+    private function dispatchResponse(DispatchType $type): AIResponse
+    {
+        return new AIResponse(
+            intent: new DispatchResult($type),
+            rawContent: (string) json_encode(['type' => $type->value, 'confidence' => 0.9]),
+            model: 'gpt-4o-mini',
+            totalTokens: 10,
+            promptTokens: 5,
+            completionTokens: 5,
         );
     }
 

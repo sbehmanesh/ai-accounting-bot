@@ -7,7 +7,6 @@ use Database\Factories\TransactionFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-
 /**
  * A financial event, persisted only by Laravel actions after validation +
  * confirmation (Decision 13; spec: transaction-confirmation). Never written by AI.
@@ -23,6 +22,7 @@ class Transaction extends Model
         'amount',
         'currency',
         'counterparty',
+        'category_id',
         'transaction_date',
         'due_date',
         'description',
@@ -34,6 +34,7 @@ class Transaction extends Model
     protected $casts = [
         'type' => TransactionType::class,
         'amount' => 'integer',
+        'category_id' => 'integer',
         'transaction_date' => 'date',
         'due_date' => 'date',
         'confirmed_at' => 'datetime',
@@ -45,5 +46,16 @@ class Transaction extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Nullable — pre-categorization rows and uncategorized transactions have no
+     * category and render «بدون دسته» (Decision 5).
+     *
+     * @return BelongsTo<Category, $this>
+     */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
     }
 }

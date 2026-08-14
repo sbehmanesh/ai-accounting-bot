@@ -13,9 +13,12 @@ use App\Domain\Messaging\InlineKeyboard;
 use App\Domain\Messaging\KeyboardButton;
 use App\Domain\Messaging\ReplyKeyboard;
 use App\DTOs\AIResponse;
+use App\DTOs\DispatchResult;
+use App\DTOs\ReportRequest;
 use App\DTOs\TransactionIntent;
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
+use App\Enums\ReportKind;
 use App\Enums\TransactionType;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\Media;
@@ -28,7 +31,8 @@ use App\Services\Conversation\PendingInteractionManager;
 use App\Services\Finance\TransactionSummary;
 use App\Services\Media\MediaDownloader;
 use App\Services\Media\MediaValidationException;
-use App\Services\ReportingQueryDetector;
+use App\Services\Reports\ReportQuery;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -38,8 +42,12 @@ use Illuminate\Support\Facades\Log;
  * Routing decides what a message becomes, in priority order:
  *  1. inline button tap → confirm / edit / cancel (§11)
  *  2. slash command or reply-keyboard tap → /start, /help, /balance, /link, /cancel (§11)
- *  3. active clarification follow-up → resolve it (§10)
- *  4. reporting query → deferred reply (§11)
+ *  3. AI dispatch classification of every new message (text OR voice) into
+ *     transaction | report | other (spec: report-request-extraction)
+ *     - report → supersede any active pending interaction, then extract →
+ *       query → render (spec: report-generation)
+ *     - other → fallback reply
+ *  4. active clarification follow-up → resolve it (§10)
  *  5. otherwise → download media (§8) → MultimodalAI extraction (§9) → validate
  *     → clarify or present confirm/edit/cancel (§9, §11)
  *
@@ -54,7 +62,7 @@ class HandleIncomingMessage
         private readonly MultimodalAI $ai,
         private readonly RequestBuilder $requestBuilder,
         private readonly MediaDownloader $mediaDownloader,
-        private readonly ReportingQueryDetector $reportingDetector,
+        private readonly ReportQuery $reports,
         private readonly TransactionSummary $summary,
         private readonly ConfirmTransaction $confirmTransaction,
         private readonly IntentValidator $validator,
@@ -308,9 +316,41 @@ class HandleIncomingMessage
         // 2) Record the user's turn (text summary + media reference, no raw audio).
         $this->conversations->recordUserMessage($user, $message, $media);
 
-        // 3) Deferred reporting queries (text only) — never route through the AI.
-        if ($media === null && $this->reportingDetector->isReportingQuery($message->text)) {
-            $this->reply($platform, $user, $message->chatId, __('messages.reporting.deferred'));
+        // 3) Dispatch classification: every new message (text OR voice) is
+        //    classified into transaction | report | other before any other
+        //    routing (spec: report-request-extraction "Message dispatch
+        //    classification"). A report supersedes any active pending
+        //    interaction — the user has moved on to asking about their data.
+        [$dispatchRequest] = $this->requestBuilder->build($message, $media, $this->conversations->recentContext($user));
+
+        try {
+            $dispatch = $this->ai->classifyDispatch($dispatchRequest);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, 'dispatch', $user);
+            $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($dispatch, 'dispatch', success: true, user: $user);
+
+        /** @var DispatchResult $result */
+        $result = $dispatch->intent;
+
+        if ($result->isReport()) {
+            $pending = $this->pendingManager->findActive($user);
+            $pending?->update([
+                'status' => PendingInteractionStatus::Superseded->value,
+                'resolved_at' => now(),
+            ]);
+
+            $this->handleReport($platform, $user, $message, $media);
+
+            return;
+        }
+
+        if ($result->isOther()) {
+            $this->reply($platform, $user, $message->chatId, __('messages.other.reply'));
 
             return;
         }
@@ -507,6 +547,125 @@ class HandleIncomingMessage
         }
 
         $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+    }
+
+    /**
+     * Run a report request: extract a validated ReportRequest (with conversation
+     * context so a follow-up can refine the prior request), merge any refinement
+     * delta onto the previous request, run the query, render, and reply. A
+     * report-extraction failure is rejected before any query runs (Decision 3;
+     * spec: report-request-extraction) — the user gets a Persian retry, never a
+     * half-run query.
+     */
+    protected function handleReport(MessagingPlatform $platform, User $user, IncomingMessage $message, ?Media $media): void
+    {
+        [$request] = $this->requestBuilder->build($message, $media, $this->conversations->recentContext($user));
+
+        try {
+            $response = $this->ai->extractReport($request);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, 'report', $user);
+            $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($response, 'report', success: true, user: $user);
+
+        /** @var ReportRequest $extracted */
+        $extracted = $response->intent;
+        $merged = $this->mergeReportRequest($this->previousReportRequest($user), $extracted);
+
+        $result = match ($merged->kind) {
+            ReportKind::TransactionList => $this->reports->transactionList($user, $merged),
+            ReportKind::TransactionSummary => $this->reports->transactionSummary($user, $merged),
+            ReportKind::DebtDetails => $this->reports->debtDetails($user, $merged),
+        };
+
+        $this->cacheReportRequest($user, $merged);
+
+        $this->reply($platform, $user, $message->chatId, $this->summary->forReport($user, $result));
+    }
+
+    /**
+     * Merge a refinement delta onto the previous ReportRequest. The model is
+     * instructed (prompt line 62) to emit only the NEW filter for a follow-up
+     * like «فقط خوراک رو» and null the rest — this reconciles that delta: a
+     * refinement (filters present, no period) inherits the previous period and
+     * kind and applies each new non-null filter; a request that carries its
+     * own period (or has no previous) is a fresh request, taken verbatim.
+     */
+    protected function mergeReportRequest(?ReportRequest $previous, ReportRequest $extracted): ReportRequest
+    {
+        if ($previous === null || $this->isFreshReportRequest($extracted)) {
+            return $extracted;
+        }
+
+        // Refinement: inherit the previous period + kind; take new filters,
+        // falling back to the previous filter where the delta was absent.
+        $categorySource = $extracted->categoryName !== null ? $extracted : $previous;
+        $counterparty = $extracted->hasCounterparty() ? $extracted->counterpartyName : $previous->counterpartyName;
+
+        return new ReportRequest(
+            kind: $previous->kind,
+            from: $previous->from,
+            to: $previous->to,
+            categoryId: $categorySource->categoryId,
+            categoryName: $categorySource->categoryName,
+            counterpartyName: $counterparty,
+            amount: $extracted->amount ?? $previous->amount,
+            periodToken: $previous->periodToken,
+        );
+    }
+
+    /**
+     * Whether the extracted request is a fresh (non-refinement) report: one
+     * that carries its own period, or carries no filters at all. A refinement
+     * is the opposite — filters present but no period (e.g. «فقط خوراک رو» on
+     * top of a prior month report).
+     */
+    protected function isFreshReportRequest(ReportRequest $request): bool
+    {
+        $hasPeriod = $request->periodToken !== null && $request->periodToken !== 'none';
+        $hasExplicitDates = $request->from !== null || $request->to !== null;
+        $hasFilter = $request->categoryName !== null
+            || $request->hasCounterparty()
+            || $request->amount !== null;
+
+        return $hasPeriod || $hasExplicitDates || ! $hasFilter;
+    }
+
+    /**
+     * Cache key for the user's most recent report request, so a follow-up can
+     * refine it. Bounded TTL — a stale request does not linger indefinitely.
+     */
+    protected function reportCacheKey(User $user): string
+    {
+        return 'report.request.'.$user->id;
+    }
+
+    protected function previousReportRequest(User $user): ?ReportRequest
+    {
+        $cached = Cache::get($this->reportCacheKey($user));
+        if (! is_array($cached)) {
+            return null;
+        }
+
+        try {
+            return ReportRequest::fromValidatedArray($cached);
+        } catch (\Throwable $e) {
+            Log::channel('messaging')->warning('Cached report request failed re-validation', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    protected function cacheReportRequest(User $user, ReportRequest $request): void
+    {
+        Cache::put($this->reportCacheKey($user), $request->toArray(), 1800);
     }
 
     protected function askClarification(MessagingPlatform $platform, User $user, string $chatId, TransactionIntent $intent): void

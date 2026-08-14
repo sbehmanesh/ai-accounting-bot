@@ -43,4 +43,16 @@ enum TransactionType: string
     {
         return "messages.types.{$this->value}";
     }
+
+    /**
+     * Whether this type is a counterparty-moving loan/repayment that should
+     * surface in the debt-details report history.
+     */
+    public function isCounterpartyMovement(): bool
+    {
+        return $this === self::LoanGiven
+            || $this === self::LoanReceived
+            || $this === self::DebtRepayment
+            || $this === self::ReceivableRepayment;
+    }
 }

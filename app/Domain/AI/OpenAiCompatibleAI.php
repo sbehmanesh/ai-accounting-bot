@@ -2,8 +2,12 @@
 
 namespace App\Domain\AI;
 
+use App\AI\Prompts\DispatchClassificationPrompt;
+use App\AI\Prompts\ReportAnalysisPrompt;
 use App\AI\Prompts\TransactionAnalysisPrompt;
 use App\Domain\AI\Contracts\MultimodalAI;
+use App\Domain\AI\Contracts\Prompt;
+use App\Domain\AI\Contracts\Validator;
 use App\DTOs\AIRequest;
 use App\DTOs\AIResponse;
 use App\DTOs\ContentPart;
@@ -27,6 +31,11 @@ use Psr\Http\Client\ClientInterface;
  * STT). Retries transport / rate-limit / 5xx errors with backoff; surfaces only
  * a friendly Persian message when retries are exhausted.
  *
+ * Every pipeline stage (transaction analysis, dispatch classification, report
+ * extraction) runs through the same {@see complete()} helper: build the payload
+ * from the stage's {@see Prompt}, call the provider with retry/backoff, decode,
+ * and gate the result through the stage's {@see Validator}.
+ *
  * This layer never writes to the database (Decision 13): it returns validated
  * DTOs. Token usage + latency are carried on {@see AIResponse} for observability
  * recording done elsewhere (Section 12).
@@ -44,7 +53,46 @@ class OpenAiCompatibleAI implements MultimodalAI
      */
     public function analyzeTransaction(AIRequest $request): AIResponse
     {
-        $payload = $this->payload($request);
+        return $this->complete($request, $this->prompt, $this->validator);
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    public function classifyDispatch(AIRequest $request): AIResponse
+    {
+        return $this->complete(
+            $request,
+            app(DispatchClassificationPrompt::class),
+            app(DispatchValidator::class),
+        );
+    }
+
+    /**
+     * @throws IntentExtractionException
+     */
+    public function extractReport(AIRequest $request): AIResponse
+    {
+        return $this->complete(
+            $request,
+            app(ReportAnalysisPrompt::class),
+            app(ReportRequestValidator::class),
+        );
+    }
+
+    /**
+     * Run one structured-output stage end-to-end: payload → retry/backoff SDK
+     * call → JSON decode → validator gate → AIResponse.
+     *
+     * @template T of object
+     *
+     * @param  Validator<T>  $validator
+     *
+     * @throws IntentExtractionException
+     */
+    private function complete(AIRequest $request, Prompt $prompt, Validator $validator): AIResponse
+    {
+        $payload = $this->payload($request, $prompt);
         $maxAttempts = 1 + max(0, (int) config('ai.max_retries', 2));
 
         $attempt = 0;
@@ -70,26 +118,27 @@ class OpenAiCompatibleAI implements MultimodalAI
 
             $latencyMs = (hrtime(true) - $start) / 1e6;
 
-            return $this->toResponse($created, $latencyMs);
+            return $this->toResponse($created, $latencyMs, $validator);
         }
     }
 
     /**
-     * Build the chat-completions payload from a provider-neutral request.
+     * Build the chat-completions payload from a provider-neutral request and a
+     * stage prompt.
      *
-     * @return array<string, mixed>
+     * @param  array<string, mixed>  $return
      */
-    protected function payload(AIRequest $request): array
+    protected function payload(AIRequest $request, Prompt $prompt): array
     {
         $content = array_map(
-            fn (ContentPart $part): array => $this->prompt->toOpenAiContentPart($part),
+            fn (ContentPart $part): array => $prompt->toOpenAiContentPart($part),
             array_values($request->parts),
         );
 
         $messages = [
             ['role' => 'system', 'content' => config('ai.intent_schema_provider') === 'gemini'
-                ? $this->prompt->geminiSystemPrompt()
-                : $this->prompt->systemPrompt()],
+                ? $prompt->geminiSystemPrompt()
+                : $prompt->systemPrompt()],
         ];
 
         if ($request->context !== null && $request->context !== '') {
@@ -101,14 +150,14 @@ class OpenAiCompatibleAI implements MultimodalAI
         $payload = [
             'model' => (string) config('ai.model', 'gpt-4o-mini'),
             'messages' => $messages,
-            'temperature' => (float) config('ai.temperature', 0.2),
+            'temperature' => $prompt->temperature(),
         ];
 
         if (config('ai.intent_schema_provider') === 'gemini') {
-            $payload['response_format'] = ['type' => 'json_schema', 'json_schema' => $this->prompt->geminiJsonSchema()];
+            $payload['response_format'] = ['type' => 'json_schema', 'json_schema' => $prompt->geminiJsonSchema()];
         } else {
             $payload['response_format'] = (bool) config('ai.intent_schema_strict', true)
-                ? ['type' => 'json_schema', 'json_schema' => $this->prompt->jsonSchema()]
+                ? ['type' => 'json_schema', 'json_schema' => $prompt->jsonSchema()]
                 : ['type' => 'json_object'];
         }
 
@@ -122,7 +171,7 @@ class OpenAiCompatibleAI implements MultimodalAI
      *
      * @throws IntentExtractionException
      */
-    protected function toResponse(object $created, float $latencyMs): AIResponse
+    protected function toResponse(object $created, float $latencyMs, Validator $validator): AIResponse
     {
         $choice = $created->choices[0] ?? null;
         $content = $choice->message->content ?? null;
@@ -137,12 +186,12 @@ class OpenAiCompatibleAI implements MultimodalAI
         }
 
         \Log::channel('ai')->debug($data);
-        $intent = $this->validator->validate($data); // throws schema errors
+        $result = $validator->validate($data); // throws schema errors
 
         $usage = $created->usage ?? null;
 
         return new AIResponse(
-            intent: $intent,
+            intent: $result,
             rawContent: $content,
             model: (string) ($created->model ?? config('ai.model', 'gpt-4o-mini')),
             promptTokens: $usage?->promptTokens ?? 0,

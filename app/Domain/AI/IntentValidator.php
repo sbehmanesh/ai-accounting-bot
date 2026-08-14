@@ -2,9 +2,11 @@
 
 namespace App\Domain\AI;
 
+use App\Domain\AI\Contracts\Validator;
 use App\DTOs\Counterparty;
 use App\DTOs\TransactionIntent;
 use App\Enums\TransactionType;
+use App\Models\Category;
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
 
@@ -17,7 +19,7 @@ use Carbon\Exceptions\InvalidFormatException;
  * authoritative gate. On any violation it throws {@see IntentExtractionException}
  * (schema kind) so the caller asks the user to retry — nothing is persisted.
  */
-class IntentValidator
+class IntentValidator implements Validator
 {
     private const EVIDENCE_STATUSES = ['observed', 'inferred', 'uncertain'];
 
@@ -42,6 +44,7 @@ class IntentValidator
         $transactionDate = $this->date($data['transaction_date'] ?? null, 'transaction_date');
         $dueDate = $this->date($data['due_date'] ?? null, 'due_date');
         $description = $this->stringOrNull($data['description'] ?? null);
+        $categoryId = $this->category($data['category'] ?? null);
 
         $confidence = $this->confidence($data['confidence'] ?? null);
         $requiresConfirmation = $this->bool($data['requires_confirmation'] ?? false, 'requires_confirmation');
@@ -57,11 +60,39 @@ class IntentValidator
             transactionDate: $transactionDate,
             dueDate: $dueDate,
             description: $description,
+            categoryId: $categoryId,
             confidence: $confidence,
             requiresConfirmation: $requiresConfirmation,
             missingInformation: $missing,
             evidence: $evidence,
         );
+    }
+
+    /**
+     * Resolve the model's proposed category name against the seeded vocabulary
+     * (spec: transaction-categorization "Closed-vocabulary category resolution";
+     * Decision 5). The prompt hands the model the seeded *names* and forbids
+     * inventing categories, so the model should echo one of them — but it is
+     * still untrusted: a name that does not match a seeded row (by name or slug)
+     * is dropped to null rather than rejected, so the transaction remains valid
+     * and is simply persisted uncategorized.
+     *
+     * Only expense/income carry a category; for everything else the prompt
+     * instructs the model to emit null/empty, which resolves here to null.
+     */
+    protected function category(mixed $value): ?int
+    {
+        $name = $this->stringOrNull($value);
+        if ($name === null) {
+            return null;
+        }
+
+        $category = Category::query()
+            ->where('name', $name)
+            ->orWhere('slug', $name)
+            ->first();
+
+        return $category?->id;
     }
 
     /**

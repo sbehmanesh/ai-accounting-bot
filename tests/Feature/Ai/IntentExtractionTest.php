@@ -9,6 +9,8 @@ use App\Domain\AI\OpenAiCompatibleAI;
 use App\DTOs\AIRequest;
 use App\DTOs\ContentPart;
 use App\Enums\TransactionType;
+use App\Models\Category;
+use Database\Seeders\CategorySeeder;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Psr\Http\Client\ClientExceptionInterface;
@@ -234,6 +236,56 @@ class IntentExtractionTest extends TestCase
         $this->assertSame('json_schema', $captured['response_format']['type'] ?? null);
         $this->assertSame('system', $captured['messages'][0]['role']);
         $this->assertStringContainsString('تومان', $captured['messages'][0]['content']);
+    }
+
+    /**
+     * A proposed category name that matches the seeded vocabulary resolves to
+     * that category's id (spec: transaction-categorization "Closed-vocabulary
+     * category resolution"; the prompt hands the model the seeded *names*).
+     */
+    public function test_proposed_category_name_resolves_to_seeded_id(): void
+    {
+        $this->seed(CategorySeeder::class);
+        $transport = Category::query()->where('slug', 'transport')->firstOrFail();
+
+        $provider = $this->provider(fn (): ResponseInterface => $this->completion($this->intentJson([
+            'transaction_type' => 'expense',
+            'amount' => 50000,
+            'transaction_date' => '2026-08-14',
+            'description' => 'تاکسی',
+            'category' => $transport->name, // the seeded Persian name
+            'confidence' => 0.9,
+        ])));
+
+        $response = $provider->analyzeTransaction($this->request('۵۰ هزار تومن برای تاکسی دادم'));
+
+        $this->assertSame(TransactionType::Expense, $response->intent->type);
+        $this->assertSame(50000, $response->intent->amount);
+        $this->assertSame($transport->id, $response->intent->categoryId);
+    }
+
+    /**
+     * An out-of-vocabulary proposal is dropped to null rather than rejecting the
+     * transaction — the transaction stays valid and is simply uncategorized.
+     */
+    public function test_unknown_category_proposal_resolves_to_null(): void
+    {
+        $this->seed(CategorySeeder::class);
+
+        $provider = $this->provider(fn (): ResponseInterface => $this->completion($this->intentJson([
+            'transaction_type' => 'expense',
+            'amount' => 120000,
+            'transaction_date' => '2026-08-14',
+            'description' => 'خرید لپ‌تاپ',
+            'category' => 'کالای دیجیتال', // not in the seeded set
+            'confidence' => 0.7,
+        ])));
+
+        $response = $provider->analyzeTransaction($this->request('۱۲۰ هزار تومن لپ‌تاپ خریدم'));
+
+        $this->assertSame(TransactionType::Expense, $response->intent->type);
+        $this->assertNull($response->intent->categoryId);
+        $this->assertFalse($response->intent->requiresConfirmation);
     }
 
     // ---- helpers ----------------------------------------------------------------

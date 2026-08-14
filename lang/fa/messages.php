@@ -42,6 +42,15 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Other (neither transaction nor report) fallback
+    */
+
+    'other' => [
+        'reply' => 'پیامت رو متوجه نشدم. می‌تونی یه خرج، درآمد یا قرض ثبت کنی، یا گزارش بگیری. برای راهنما /help رو بزن.',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Processing state (sent immediately on webhook receipt, before AI work)
     */
 
@@ -169,10 +178,47 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Reporting (deferred — Decision 13 / spec: transaction-confirmation)
+    | Reporting (Decision 6 / spec: report-generation)
     */
 
     'reporting' => [
-        'deferred' => 'گزارش‌گیری و آمار (مثل «این ماه چقدر خرج کردم؟») به‌زودی اضافه می‌شه. فعلاً می‌تونی تراکنش‌های ثبت‌شده رو با /balance ببینی.',
+        // Titles — one per report kind.
+        'title_list' => '📋 فهرست تراکنش‌ها',
+        'title_summary' => '📊 خلاصه مالی',
+        'title_debt_all' => '💰 وضعیت بدهی و طلب',
+        'title_debt_one' => '💰 وضعیت :name',
+
+        // Summary totals.
+        'total_expenses' => 'مجموع خرج‌ها: :amount',
+        'total_income' => 'مجموع درآمدها: :amount',
+        'by_category' => 'به تفکیک دسته:',
+        'category_line' => '• :name — خرج: :expense | درآمد: :income',
+        'category_line_expense' => '• :name — خرج: :amount',
+        'category_line_income' => '• :name — درآمد: :amount',
+        'uncategorized' => 'بدون دسته',
+        'category_label' => 'دسته',
+
+        // List rows.
+        'list_row' => '• :date — :type، :amount ([:category])',
+        'list_row_counterparty' => '• :date — :type، :amount ([:category]، طرف: :counterparty)',
+
+        // Debt lines.
+        'debt_owes_you' => ':name به شما بدهکار است: :amount',
+        'debt_you_owe' => 'شما به :name بدهکارید: :amount',
+        'debt_settled' => 'حساب شما با :name تسویه است. ✅',
+        'debt_history' => 'تاریخچه:',
+        'debt_history_row' => '• :date — :type، :amount',
+
+        // Narrowing hint — only when >20 matches.
+        'narrowing_hint' => 'ℹ️ بیش از ۲۰ تراکنش پیدا شد. برای دیدن همه، بازه زمانی یا فیلتر رو دقیق‌تر کن.',
+
+        // Empty / unknown-filter replies — one per ReportEmptyReason.
+        'empty_no_matches' => 'تراکنشی با این فیلترها پیدا نشد. فیلترها رو کمی فراخور تغییر بده.',
+        'empty_unknown_category' => 'دسته «:name» رو پیدا نکردم. می‌تونی یکی از دسته‌های پیش‌فرض (مثل خوراک، حمل‌ونقل، مسکن) رو امتحان کنی.',
+        'empty_unknown_counterparty' => 'هیچ تراکنش یا بدهی با نام «:name» ثبت نشده. اسم طرف رو دقیق‌تر بگو.',
+        'empty_no_relationship' => 'در حال حاضر هیچ بدهی یا طلبی ثبت نشده. 🎉',
+
+        // When the report spans all time because no period was requested.
+        'all_time_note' => 'ℹ️ چون بازه زمانی مشخص نکردی، کل دوره رو در نظر گرفتم.',
     ],
 ];

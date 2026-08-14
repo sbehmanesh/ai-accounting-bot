@@ -9,6 +9,8 @@ use App\Domain\AI\Contracts\MultimodalAI;
 use App\Domain\AI\IntentValidator;
 use App\Domain\Messaging\IncomingMessage;
 use App\DTOs\AIResponse;
+use App\DTOs\DispatchResult;
+use App\Enums\DispatchType;
 use App\Enums\PendingInteractionType;
 use App\Enums\Platform;
 use App\Enums\TransactionType;
@@ -54,6 +56,12 @@ class EndToEndSmokeTest extends TestCase
         // Mock the AI so it returns exactly what each scenario needs.
         $this->ai = Mockery::mock(MultimodalAI::class);
         $this->app->instance(MultimodalAI::class, $this->ai);
+
+        // Every new message is now dispatch-classified before the transaction
+        // path; route everything to `transaction` by default (Mockery allows
+        // zero invocations, so this is a safe catch-all).
+        $this->ai->shouldReceive('classifyDispatch')
+            ->andReturn($this->dispatchResponse(DispatchType::Transaction));
 
         // Rebuild the handler with the mocked AI.
         $this->handler = $this->app->make(HandleIncomingMessage::class);
@@ -169,6 +177,18 @@ class EndToEndSmokeTest extends TestCase
             text: $text,
             username: '@smoke',
             displayName: 'Smoke Tester',
+        );
+    }
+
+    private function dispatchResponse(DispatchType $type): AIResponse
+    {
+        return new AIResponse(
+            intent: new DispatchResult($type),
+            rawContent: (string) json_encode(['type' => $type->value, 'confidence' => 0.9]),
+            model: 'gpt-4o-mini',
+            totalTokens: 10,
+            promptTokens: 5,
+            completionTokens: 5,
         );
     }
 

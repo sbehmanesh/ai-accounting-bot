@@ -89,6 +89,7 @@ class ConfirmTransaction
                 'transaction_date' => $intent->transactionDate ?? now(),
                 'due_date' => $intent->dueDate,
                 'description' => $intent->description,
+                'category_id' => $intent->categoryId,
                 'pending_interaction_id' => $pending->id,
                 'confirmed_at' => now(),
             ]);

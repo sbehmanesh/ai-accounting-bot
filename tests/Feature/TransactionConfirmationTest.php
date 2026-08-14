@@ -8,11 +8,13 @@ use App\DTOs\TransactionIntent;
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
 use App\Enums\TransactionType;
+use App\Models\Category;
 use App\Models\CounterpartyBalance;
 use App\Models\PendingInteraction;
 use App\Models\User;
 use App\Services\Finance\CounterpartyBalanceUpdater;
 use App\Services\Finance\TransactionSummary;
+use Database\Seeders\CategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -63,6 +65,7 @@ class TransactionConfirmationTest extends TestCase
             'transaction_date' => null,
             'due_date' => null,
             'description' => null,
+            'category' => null,
             'confidence' => 0.95,
             'requires_confirmation' => false,
             'missing_information' => [],
@@ -111,6 +114,42 @@ class TransactionConfirmationTest extends TestCase
             'type' => TransactionType::Expense->value,
             'amount' => 300000,
             'description' => 'تاکسی',
+        ]);
+    }
+
+    /**
+     * A resolved category id is persisted on the transaction; an unknown/null
+     * proposal persists as a null category_id (spec: transaction-categorization;
+     * tasks 6.3/6.4).
+     */
+    public function test_confirm_persists_resolved_category_and_leaves_unknown_null(): void
+    {
+        $this->seed(CategorySeeder::class);
+        $transport = Category::query()->where('slug', 'transport')->firstOrFail();
+
+        $resolved = $this->createConfirmationPending([
+            'transaction_type' => 'expense',
+            'amount' => 50000,
+            'category' => $transport->name,
+        ]);
+        $result = $this->confirm->confirm($resolved, $this->user);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $result->transaction->id,
+            'category_id' => $transport->id,
+        ]);
+
+        // An out-of-vocabulary proposal resolves to null, and the transaction
+        // is still persisted (uncategorized).
+        $unknown = $this->createConfirmationPending([
+            'transaction_type' => 'expense',
+            'amount' => 120000,
+            'category' => 'کالای دیجیتال',
+        ]);
+        $unknownResult = $this->confirm->confirm($unknown, $this->user);
+        $this->assertTrue($unknownResult->confirmed);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $unknownResult->transaction->id,
+            'category_id' => null,
         ]);
     }
 
