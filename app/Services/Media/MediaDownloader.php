@@ -122,7 +122,7 @@ class MediaDownloader
         }
 
         $maxSize = (int) ($limits['max_size'] ?? PHP_INT_MAX);
-        if ($size > $maxSize) {
+        if ($ref->size > $maxSize) {
             throw new MediaValidationException('errors.media_too_large');
         }
 

@@ -94,7 +94,7 @@ return [
             'audio' => [
                 'max_size' => (int) env('MESSAGING_AUDIO_MAX_SIZE', 20 * 1024 * 1024), // 20 MB
                 'allowed_mime' => ['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav'],
-                'max_duration_sec' => (int) env('MESSAGING_AUDIO_MAX_DURATION', 300), // 5 min
+                'max_duration_sec' => (int) env('MESSAGING_AUDIO_MAX_DURATION', 120 * 1000), // 2 min
             ],
         ],
     ],
