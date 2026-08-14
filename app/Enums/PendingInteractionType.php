@@ -12,4 +12,7 @@ enum PendingInteractionType: string
 
     /** The system presented a confirm/edit/cancel keyboard for a proposed transaction. */
     case Confirmation = 'confirmation';
+
+    /** The user tapped a field to edit; the system awaits that field's new value. */
+    case Edit = 'edit';
 }

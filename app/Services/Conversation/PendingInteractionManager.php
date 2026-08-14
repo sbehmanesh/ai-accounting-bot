@@ -60,6 +60,19 @@ class PendingInteractionManager
         return $this->create($user, PendingInteractionType::Confirmation, null, $intent);
     }
 
+    /**
+     * Record that the user is editing one field of the proposed transaction;
+     * the stored intent is the reference copy the answer will be merged onto.
+     */
+    public function createEdit(
+        User $user,
+        TransactionIntent $intent,
+        string $question,
+        string $pendingField,
+    ): PendingInteraction {
+        return $this->create($user, PendingInteractionType::Edit, $question, $intent, $pendingField);
+    }
+
     public function markResolved(PendingInteraction $pending): PendingInteraction
     {
         return $this->transition($pending, PendingInteractionStatus::Resolved);

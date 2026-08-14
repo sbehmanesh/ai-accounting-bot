@@ -7,9 +7,10 @@ namespace App\Domain\Messaging;
  * resolves back to the pending interaction it belongs to (Decision 9; spec:
  * transaction-confirmation "Confirmation request with inline keyboard").
  *
- * Format: `<domain>|<action>|<token>` (pipe-delimited, URL-safe). Unknown or
- * malformed payloads parse to null so the callback handler can ignore them
- * gracefully.
+ * Format: `<domain>|<action>|<token>[|<field>]` (pipe-delimited, URL-safe).
+ * The optional 4th segment names the field to edit for ACTION_EDIT_FIELD.
+ * Unknown or malformed payloads parse to null so the callback handler can
+ * ignore them gracefully.
  */
 final class CallbackPayload
 {
@@ -19,25 +20,30 @@ final class CallbackPayload
 
     public const ACTION_EDIT = 'edit';
 
+    public const ACTION_EDIT_FIELD = 'edit_field';
+
     public const ACTION_CANCEL = 'cancel';
 
     public function __construct(
         public readonly string $domain,
         public readonly string $action,
         public readonly string $token,
+        public readonly ?string $field = null,
     ) {}
 
     public function encode(): string
     {
-        return "{$this->domain}|{$this->action}|{$this->token}";
+        $encoded = "{$this->domain}|{$this->action}|{$this->token}";
+
+        return $this->field !== null ? "{$encoded}|{$this->field}" : $encoded;
     }
 
     /**
      * Build a transaction callback payload for the given action + token.
      */
-    public static function transaction(string $action, string $token): self
+    public static function transaction(string $action, string $token, ?string $field = null): self
     {
-        return new self(self::DOMAIN_TRANSACTION, $action, $token);
+        return new self(self::DOMAIN_TRANSACTION, $action, $token, $field);
     }
 
     /**
@@ -50,16 +56,17 @@ final class CallbackPayload
         }
 
         $parts = explode('|', $data);
-        if (count($parts) !== 3) {
+        if (count($parts) < 3 || count($parts) > 4) {
             return null;
         }
 
         [$domain, $action, $token] = $parts;
+        $field = count($parts) === 4 ? $parts[3] : null;
 
-        if ($domain === '' || $action === '' || $token === '') {
+        if ($domain === '' || $action === '' || $token === '' || $field === '') {
             return null;
         }
 
-        return new self($domain, $action, $token);
+        return new self($domain, $action, $token, $field);
     }
 }

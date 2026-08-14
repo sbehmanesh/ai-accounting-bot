@@ -87,6 +87,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Edit flow (field picker inline keyboard + value questions)
+    */
+
+    'edit' => [
+        'prompt' => 'کدوم بخش رو می‌خوای تغییر بدی؟',
+        'field_amount' => '💰 مبلغ',
+        'field_transaction_date' => '📅 تاریخ',
+        'field_counterparty' => '👤 طرف حساب',
+        'field_transaction_type' => '🔄 نوع',
+        'field_description' => '📝 توضیحات',
+        'ask_amount' => 'مبلغ جدید رو بگو (به تومان).',
+        'ask_transaction_date' => 'تاریخ جدید رو بگو (مثلاً امروز، دیروز، یا تاریخ دقیق).',
+        'ask_counterparty' => 'طرف حساب جدید رو بگو (به کی / از کی).',
+        'ask_transaction_type' => 'نوع جدید رو بگو (خرج، درآمد، قرض دادن، قرض گرفتن، پرداخت بدهی، دریافت طلب یا انتقال).',
+        'ask_description' => 'توضیحات جدید رو بگو.',
+        'retry' => 'متوجه نشدم. دوباره بگو.',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Transaction types (Persian labels)
     */
 

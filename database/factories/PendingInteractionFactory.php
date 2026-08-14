@@ -51,4 +51,13 @@ class PendingInteractionFactory extends Factory
             'type' => PendingInteractionType::Confirmation,
         ]);
     }
+
+    public function edit(): static
+    {
+        return $this->state(fn (array $a) => [
+            'type' => PendingInteractionType::Edit,
+            'question' => 'مبلغ جدید رو بگو (به تومان).',
+            'pending_field' => 'amount',
+        ]);
+    }
 }

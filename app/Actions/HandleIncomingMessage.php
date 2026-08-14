@@ -122,6 +122,7 @@ class HandleIncomingMessage
             CallbackPayload::ACTION_CONFIRM => $this->onConfirm($platform, $user, $message, $pending),
             CallbackPayload::ACTION_CANCEL => $this->onCancel($platform, $user, $message, $pending),
             CallbackPayload::ACTION_EDIT => $this->onEdit($platform, $user, $message, $pending),
+            CallbackPayload::ACTION_EDIT_FIELD => $this->onEditField($platform, $user, $message, $pending, (string) $payload->field),
             default => null,
         };
     }
@@ -144,35 +145,84 @@ class HandleIncomingMessage
     }
 
     /**
-     * Re-open the proposed transaction as a clarification so the user's next
-     * free-text message re-extracts with the original intent as context, then
-     * re-presents the summary (spec: transaction-confirmation "Edit re-enters").
+     * The fields offered for editing, keyed by the partial_intent key they
+     * patch. The inline keyboard makes field selection deterministic — the
+     * model is only ever asked for a value, never for "which field".
+     */
+    protected const EDITABLE_FIELDS = ['amount', 'transaction_date', 'counterparty', 'transaction_type', 'description'];
+
+    /**
+     * Edit tap → present an inline keyboard of editable fields (spec:
+     * transaction-confirmation "Edit re-enters the flow"). The confirmation
+     * stays active so its original confirm/cancel buttons keep working; each
+     * field button resolves back to it by token.
      */
     protected function onEdit(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
     {
-        $partial = $pending->partial_intent;
-        if (! is_array($partial)) {
+        $keyboard = InlineKeyboard::make([
+            [
+                KeyboardButton::callback(__('messages.edit.field_amount'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'amount')->encode()),
+                KeyboardButton::callback(__('messages.edit.field_transaction_date'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'transaction_date')->encode()),
+            ],
+            [
+                KeyboardButton::callback(__('messages.edit.field_counterparty'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'counterparty')->encode()),
+                KeyboardButton::callback(__('messages.edit.field_transaction_type'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'transaction_type')->encode()),
+            ],
+            [
+                KeyboardButton::callback(__('messages.edit.field_description'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'description')->encode()),
+                KeyboardButton::callback(__('messages.confirmation.cancel'), CallbackPayload::transaction(CallbackPayload::ACTION_CANCEL, $pending->token)->encode()),
+            ],
+        ]);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.edit.prompt'), $keyboard);
+    }
+
+    /**
+     * Field tap → supersede the confirmation with an edit pending that carries
+     * the reference intent + the field being corrected, and ask for the new
+     * value. The next message (text or voice) is captured as that field's
+     * answer — never as a fresh transaction.
+     */
+    protected function onEditField(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending, string $field): void
+    {
+        if (! in_array($field, self::EDITABLE_FIELDS, true)) {
+            return;
+        }
+
+        $intent = $this->storedIntent($pending);
+        if ($intent === null) {
             $this->pendingManager->markCancelled($pending);
             $this->reply($platform, $user, $message->chatId, __('errors.generic'));
 
             return;
+        }
+
+        $question = __('messages.edit.ask_'.$field);
+
+        $this->pendingManager->createEdit($user, $intent, $question, $field);
+        $this->reply($platform, $user, $message->chatId, $question);
+    }
+
+    /**
+     * Re-validate the stored partial_intent back into an intent, or null (with
+     * a log) when the persisted copy no longer passes the gate.
+     */
+    protected function storedIntent(PendingInteraction $pending): ?TransactionIntent
+    {
+        if (! is_array($pending->partial_intent)) {
+            return null;
         }
 
         try {
-            $intent = TransactionIntent::fromValidatedArray($partial, $this->validator);
+            return TransactionIntent::fromValidatedArray($pending->partial_intent, $this->validator);
         } catch (IntentExtractionException $e) {
-            $this->pendingManager->markCancelled($pending);
-            Log::channel('messaging')->warning('Edit: stored intent failed re-validation', [
+            Log::channel('messaging')->warning('Stored intent failed re-validation', [
                 'pending_interaction_id' => $pending->id,
                 'kind' => $e->kind,
             ]);
-            $this->reply($platform, $user, $message->chatId, __('errors.generic'));
 
-            return;
+            return null;
         }
-
-        $this->pendingManager->createClarification($user, $intent, __('messages.confirmation.edit_prompt'), 'edit');
-        $this->reply($platform, $user, $message->chatId, __('messages.confirmation.edit_prompt'));
     }
 
     // ---- commands / menus (§11) -------------------------------------------------
@@ -265,10 +315,17 @@ class HandleIncomingMessage
             return;
         }
 
-        // 4) Follow-up routing: an active clarification captures this answer (§10).
+        // 4) Follow-up routing: an active pending interaction captures this
+        //    answer (§10). A clarification completes a missing field; an edit
+        //    patches one field of the reference transaction.
         $pending = $this->pendingManager->findActive($user);
         if ($pending !== null && $pending->type === PendingInteractionType::Clarification) {
             $this->handleFollowUp($platform, $user, $message, $pending, $media);
+
+            return;
+        }
+        if ($pending !== null && $pending->type === PendingInteractionType::Edit) {
+            $this->handleEditAnswer($platform, $user, $message, $pending, $media);
 
             return;
         }
@@ -310,6 +367,121 @@ class HandleIncomingMessage
         }
 
         $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+    }
+
+    /**
+     * The user answered an active edit question: extract only the target
+     * field's new value, patch it onto the reference intent, and re-present
+     * the confirmation. Any model drift on the other fields is discarded —
+     * only the field the user tapped is trusted (spec: transaction-
+     * confirmation "Edit re-enters the flow", multiple edits allowed).
+     */
+    protected function handleEditAnswer(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending, ?Media $media): void
+    {
+        $field = (string) $pending->pending_field;
+        $reference = $this->storedIntent($pending);
+        if ($reference === null) {
+            $this->pendingManager->markCancelled($pending);
+            $this->reply($platform, $user, $message->chatId, __('errors.generic'));
+
+            return;
+        }
+
+        [$request, $requestType] = $this->requestBuilder->build($message, $media, $this->editContext($reference, $field));
+
+        try {
+            $response = $this->ai->analyzeTransaction($request);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, $requestType, $user);
+            $this->reply($platform, $user, $message->chatId, __('messages.edit.retry'));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
+
+        $merged = $this->mergeField($reference, $response->intent, $field);
+        if ($merged === null) {
+            // Nothing usable for the target field: keep waiting for it.
+            $question = __('messages.edit.ask_'.$field);
+            $this->pendingManager->createEdit($user, $reference, $question, $field);
+            $this->reply($platform, $user, $message->chatId, __('messages.edit.retry')."\n".$question);
+
+            return;
+        }
+
+        $this->pendingManager->markResolved($pending);
+        $this->presentConfirmation($platform, $user, $message->chatId, $merged);
+    }
+
+    /**
+     * Persian context telling the model the new message is ONLY the new value
+     * for one field of a known transaction — every other field must be copied
+     * verbatim from the reference summary.
+     */
+    protected function editContext(TransactionIntent $reference, string $field): string
+    {
+        $labels = [
+            'amount' => 'مبلغ',
+            'transaction_date' => 'تاریخ تراکنش',
+            'counterparty' => 'طرف حساب',
+            'transaction_type' => 'نوع تراکنش',
+            'description' => 'توضیحات',
+        ];
+        $label = $labels[$field] ?? $field;
+
+        return 'پیام جدید کاربر فقط مقدار جدیدِ «'.$label.'» برای اصلاح یک تراکنش قبلی است.'."\n"
+            .'تراکنش فعلی:'."\n".$this->summary->forIntent($reference)."\n"
+            .'فقط '.$label.' را از این پیام استخراج کن و بقیه فیلدها را دقیقاً مثل تراکنش فعلی نگه دار.';
+    }
+
+    /**
+     * Patch one field from the extracted answer onto the reference intent and
+     * re-validate the result through the authoritative gate. Returns null when
+     * the answer carried no usable value (or fails re-validation) so the
+     * caller re-asks instead of confirming a half-edited transaction.
+     */
+    protected function mergeField(TransactionIntent $reference, ?TransactionIntent $extracted, string $field): ?TransactionIntent
+    {
+        if ($extracted === null) {
+            return null;
+        }
+
+        $value = match ($field) {
+            'amount' => $extracted->amount,
+            'transaction_date' => $extracted->transactionDate?->toDateString(),
+            'counterparty' => $extracted->counterparty !== null ? [
+                'name' => $extracted->counterparty->name,
+                'confidence' => $extracted->counterparty->confidence,
+                'inferred' => $extracted->counterparty->inferred,
+            ] : null,
+            'transaction_type' => $extracted->type !== TransactionType::Unknown ? $extracted->type->value : null,
+            'description' => $extracted->description,
+            default => null,
+        };
+
+        if ($value === null) {
+            return null;
+        }
+
+        $data = $reference->toArray();
+        $data[$field] = $value;
+        // The corrected value was directly observed, and the merged intent
+        // goes straight to confirmation — it must not carry ambiguity flags.
+        $data['requires_confirmation'] = false;
+        $data['missing_information'] = [];
+        $data['evidence'][$field] = 'observed';
+
+        try {
+            return TransactionIntent::fromValidatedArray($data, $this->validator);
+        } catch (IntentExtractionException $e) {
+            Log::channel('messaging')->warning('Edited intent failed re-validation', [
+                'field' => $field,
+                'kind' => $e->kind,
+            ]);
+
+            return null;
+        }
     }
 
     protected function extractAndRoute(MessagingPlatform $platform, User $user, IncomingMessage $message, ?Media $media): void
