@@ -36,6 +36,13 @@ The system SHALL clear or advance the pending interaction once it is resolved, c
 - **WHEN** a pending interaction remains unanswered past a configured timeout
 - **THEN** the system expires it and treats the next message as a new conversation turn
 
+### Requirement: Edit interaction captures the answer
+When the user selects a field to edit on a proposed transaction, the system SHALL record an edit pending interaction (carrying the reference intent and the selected field) so the next user message is routed as the answer to that edit rather than a new transaction. Exactly one pending interaction is active per user; starting the edit supersedes the prior confirmation, and resolving the edit (a valid answer) presents a fresh confirmation. The edit interaction carries the selected field so the system knows which single field to patch from the reply.
+
+#### Scenario: Reply is treated as the edit answer, not a new transaction
+- **WHEN** the user has tapped the "مبلغ" field button and the bot asked for the new amount
+- **THEN** the user's next text or voice message is associated with the edit interaction, the amount is extracted and merged onto the reference intent, and the message is NOT processed as a fresh transaction extraction
+
 ### Requirement: Conversation message history
 The system SHALL store enough of each conversation's messages (role, platform, text summary, timestamps, media reference) to support follow-up resolution and debugging, without retaining raw audio content.
 
