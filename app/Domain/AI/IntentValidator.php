@@ -113,8 +113,14 @@ class IntentValidator
             throw $this->schema('counterparty must be object or null');
         }
         $name = $this->stringOrNull($value['name'] ?? null);
-        if ($name === null || $name === '') {
-            throw $this->schema('counterparty.name missing');
+        // An empty name means "no counterparty" — the OpenAI variant emits
+        // `null`, but the Gemini variant (whose JSON schema rejects nullable
+        // types) is prompted to emit `{"name": "", "confidence": 0, ...}`
+        // instead. Both must resolve to no counterparty (spec scenario
+        // "Persian expense extracted"; confirmation spec: counterparty "if
+        // any"), so a present-but-empty name is treated as absent, not malformed.
+        if ($name === null) {
+            return null;
         }
 
         return new Counterparty(

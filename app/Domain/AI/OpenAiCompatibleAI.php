@@ -136,6 +136,7 @@ class OpenAiCompatibleAI implements MultimodalAI
             throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_MALFORMED, 'model content is not a JSON object');
         }
 
+        \Log::channel('ai')->debug($data);
         $intent = $this->validator->validate($data); // throws schema errors
 
         $usage = $created->usage ?? null;

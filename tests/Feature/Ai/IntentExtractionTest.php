@@ -78,6 +78,31 @@ class IntentExtractionTest extends TestCase
         $this->assertTrue($response->intent->type->affectsCounterpartyBalance());
     }
 
+    public function test_extracts_expense_without_counterparty_as_null(): void
+    {
+        // Gemini's OpenAI-compatible layer rejects nullable JSON-Schema types,
+        // so for a counterparty-less transaction the model is prompted to emit
+        // the default object {"name": "", "confidence": 0, "inferred": false}
+        // rather than null. The validator must treat that as "no counterparty"
+        // and NOT reject it (spec scenario "Persian expense extracted";
+        // confirmation spec: counterparty shown only "if any").
+        $provider = $this->provider(fn (): ResponseInterface => $this->completion($this->intentJson([
+            'transaction_type' => 'expense',
+            'amount' => 10000,
+            'transaction_date' => '2026-08-12',
+            'description' => 'خرید گوشت',
+            'confidence' => 1.0,
+            'counterparty' => ['name' => '', 'confidence' => 0, 'inferred' => false],
+        ])));
+
+        $response = $provider->analyzeTransaction($this->request('خرید گوشت'));
+
+        $this->assertSame(TransactionType::Expense, $response->intent->type);
+        $this->assertSame(10000, $response->intent->amount);
+        $this->assertNull($response->intent->counterparty);
+        $this->assertFalse($response->intent->requiresConfirmation);
+    }
+
     public function test_understands_colloquial_persian(): void
     {
         $provider = $this->provider(fn (): ResponseInterface => $this->completion($this->intentJson([
