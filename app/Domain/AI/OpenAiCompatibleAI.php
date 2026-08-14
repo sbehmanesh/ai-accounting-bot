@@ -87,7 +87,9 @@ class OpenAiCompatibleAI implements MultimodalAI
         );
 
         $messages = [
-            ['role' => 'system', 'content' => $this->prompt->systemPrompt()],
+            ['role' => 'system', 'content' => config('ai.intent_schema_provider') === 'gemini'
+                ? $this->prompt->geminiSystemPrompt()
+                : $this->prompt->systemPrompt()],
         ];
 
         if ($request->context !== null && $request->context !== '') {
@@ -102,9 +104,13 @@ class OpenAiCompatibleAI implements MultimodalAI
             'temperature' => (float) config('ai.temperature', 0.2),
         ];
 
-        $payload['response_format'] = (bool) config('ai.intent_schema_strict', true)
-            ? ['type' => 'json_schema', 'json_schema' => $this->prompt->jsonSchema()]
-            : ['type' => 'json_object'];
+        if (config('ai.intent_schema_provider') === 'gemini') {
+            $payload['response_format'] = ['type' => 'json_schema', 'json_schema' => $this->prompt->geminiJsonSchema()];
+        } else {
+            $payload['response_format'] = (bool) config('ai.intent_schema_strict', true)
+                ? ['type' => 'json_schema', 'json_schema' => $this->prompt->jsonSchema()]
+                : ['type' => 'json_object'];
+        }
 
         return $payload;
     }

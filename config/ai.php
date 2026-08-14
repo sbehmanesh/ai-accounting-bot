@@ -101,4 +101,19 @@ return [
 
     'intent_schema_name' => 'transaction_intent',
     'intent_schema_strict' => (bool) env('OPENAI_INTENT_STRICT_SCHEMA', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Schema provider variant
+    |--------------------------------------------------------------------------
+    |
+    | Set to 'gemini' when using Gemini via its OpenAI-compatible layer. Gemini
+    | does not accept nullable type arrays, `strict: false`, or vague object
+    | schemas — the 'gemini' variant uses single types, adds
+    | `additionalProperties: false`, and requires default-value fallback in the
+    | prompt. Defaults to 'openai' for standard OpenAI-compatible endpoints.
+    */
+
+    'intent_schema_provider' => env('OPENAI_INTENT_SCHEMA_PROVIDER', 'openai'),
+
 ];

@@ -22,6 +22,30 @@ use Carbon\Carbon;
 class TransactionAnalysisPrompt
 {
     /**
+     * System prompt for Gemini's OpenAI-compatible layer.
+     *
+     * Gemini does not accept nullable type arrays in its JSON schema. Fields
+     * that would normally be nullable must use default fallback values instead.
+     * This variant wraps the base prompt with additional instructions so the
+     * model emits defaults for missing information.
+     */
+    public function geminiSystemPrompt(?Carbon $referenceDate = null): string
+    {
+        $defaults = <<<'PROMPT'
+
+نکته مهم برای خروجی JSON: چون schema این مدل از null پشتیبانی نمی‌کند، اگر مقداری مشخص نیست از مقدار پیش‌فرض زیر استفاده کن:
+- amount: 0
+- currency: "IRR"
+- counterparty: {"name": "", "confidence": 0, "inferred": false}
+- transaction_date: ""
+- due_date: ""
+- description: ""
+PROMPT;
+
+        return $this->systemPrompt($referenceDate).$defaults;
+    }
+
+    /**
      * The system message. The reference date is injected so the model can
      * resolve relative Persian date expressions ("امروز", "دیروز", "هفته بعد").
      */
@@ -110,6 +134,67 @@ PROMPT;
                     'transaction_date', 'due_date', 'description', 'confidence',
                     'requires_confirmation', 'missing_information',
                 ],
+            ],
+        ];
+    }
+
+    /**
+     * Gemini-compatible JSON schema variant (Gemini OpenAI-compatible layer).
+     *
+     * Gemini's OpenAI-compatible layer does not accept:
+     * - `strict: false`
+     * - `type` as an array (e.g. `["integer", "null"]`)
+     * - Vague `object` types without `properties` or `additionalProperties`
+     *
+     * This variant uses single types, adds `additionalProperties: false` on all
+     * objects, and replaces nullable fields with non-nullable types — the model
+     * is prompted to emit default values for missing fields instead of null.
+     *
+     * @return array<string, mixed>
+     */
+    public function geminiJsonSchema(): array
+    {
+        $types = array_map(static fn (TransactionType $t): string => $t->value, TransactionType::cases());
+
+        return [
+            'name' => (string) config('ai.intent_schema_name', 'transaction_intent'),
+            'schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'intent' => ['type' => 'string'],
+                    'transaction_type' => ['type' => 'string', 'enum' => $types],
+                    'amount' => ['type' => 'integer', 'minimum' => 0],
+                    'currency' => ['type' => 'string'],
+                    'counterparty' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'name' => ['type' => 'string'],
+                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                            'inferred' => ['type' => 'boolean'],
+                        ],
+                        'required' => ['name', 'confidence', 'inferred'],
+                        'additionalProperties' => false,
+                    ],
+                    'transaction_date' => ['type' => 'string'],
+                    'due_date' => ['type' => 'string'],
+                    'description' => ['type' => 'string'],
+                    'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                    'requires_confirmation' => ['type' => 'boolean'],
+                    'missing_information' => ['type' => 'array', 'items' => ['type' => 'string']],
+                    'evidence' => [
+                        'type' => 'object',
+                        'additionalProperties' => [
+                            'type' => 'string',
+                            'enum' => ['observed', 'inferred', 'uncertain'],
+                        ],
+                    ],
+                ],
+                'required' => [
+                    'intent', 'transaction_type', 'amount', 'currency', 'counterparty',
+                    'transaction_date', 'due_date', 'description', 'confidence',
+                    'requires_confirmation', 'missing_information', 'evidence',
+                ],
+                'additionalProperties' => false,
             ],
         ];
     }
