@@ -122,6 +122,54 @@ class TransactionEditFlowTest extends TestCase
         $this->assertContains('tx|cancel|'.$pending->token, $buttons);
     }
 
+    public function test_category_button_appears_in_edit_keyboard(): void
+    {
+        $pending = $this->createConfirmationPending();
+
+        ($this->handler)($this->platform, $this->user, $this->callbackMessage($pending->token, 'edit'));
+
+        $sent = $this->platform->lastSend();
+        $keyboard = $sent['keyboard'];
+        $this->assertInstanceOf(InlineKeyboard::class, $keyboard);
+
+        $buttons = $this->callbackButtons($keyboard);
+        $this->assertContains('tx|edit_field|'.$pending->token.'|category', $buttons);
+    }
+
+    public function test_category_field_tap_supersedes_confirmation_with_edit_pending(): void
+    {
+        $pending = $this->createConfirmationPending();
+
+        ($this->handler)($this->platform, $this->user, $this->callbackMessage($pending->token, 'edit_field', 'category'));
+
+        $this->assertSame(PendingInteractionStatus::Superseded->value, $pending->refresh()->status->value);
+
+        $edit = $this->activePending(type: PendingInteractionType::Edit);
+        $this->assertNotNull($edit);
+        $this->assertSame('category', $edit->pending_field);
+    }
+
+    public function test_categoty_answer_resolves_and_patches(): void
+    {
+        $this->seed(\Database\Seeders\CategorySeeder::class);
+
+        $reference = $this->createEditPending('category', $this->intentData());
+
+        $this->ai->shouldReceive('analyzeTransaction')->once()->andReturn($this->aiResponse([
+            'transaction_type' => 'expense',
+            'amount' => 100000,
+            'category' => 'food',
+        ]));
+
+        ($this->handler)($this->platform, $this->user, $this->textMessage('خوراک'));
+
+        $this->assertSame(PendingInteractionStatus::Resolved->value, $reference->refresh()->status->value);
+
+        $sent = $this->platform->lastSend();
+        $this->assertNotNull($sent);
+        $this->assertNotEmpty($sent['text']);
+    }
+
     // ---- Field tap → edit pending -----------------------------------------------
 
     public function test_field_tap_supersedes_confirmation_with_edit_pending(): void

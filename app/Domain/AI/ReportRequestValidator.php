@@ -7,6 +7,7 @@ use App\DTOs\AmountCondition;
 use App\DTOs\ReportRequest;
 use App\Enums\ReportKind;
 use App\Services\Reports\PeriodResolver;
+use App\Services\Reports\ReportQuery;
 use Carbon\Carbon;
 use Carbon\Exceptions\InvalidFormatException;
 
@@ -49,16 +50,17 @@ class ReportRequestValidator implements Validator
         // can tell "no category filter" from "proposed category not in the set".
         $categoryName = $this->stringOrNull($data['category'] ?? null);
 
-        return new ReportRequest(
-            kind: $kind,
-            from: $resolved['from'],
-            to: $resolved['to'],
-            categoryId: $categoryName === null ? null : $this->categoryId($categoryName),
-            categoryName: $categoryName,
-            counterpartyName: $this->stringOrNull($data['counterparty'] ?? null),
-            amount: $this->amount($data['amount'] ?? null),
-            periodToken: $token,
-        );
+       return new ReportRequest(
+           kind: $kind,
+           from: $resolved['from'],
+           to: $resolved['to'],
+           categoryId: $categoryName === null ? null : $this->categoryId($categoryName),
+           categoryName: $categoryName,
+           counterpartyName: $this->stringOrNull($data['counterparty'] ?? null),
+           amount: $this->amount($data['amount'] ?? null),
+           periodToken: $token,
+            limit: $this->limit($data['limit'] ?? null),
+       );
     }
 
     /**
@@ -175,6 +177,31 @@ class ReportRequestValidator implements Validator
     protected function stringOrNull(mixed $value): ?string
     {
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * Parse and cap the limit. Gemini emits 0 for "no limit" since its schema
+     * rejects nullable types; 0 is converted to null. The value is capped at
+     * ReportQuery::LIST_LIMIT (20) to prevent the model from requesting
+     * unbounded results.
+     */
+    protected function limit(mixed $value): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $int = $this->intOrNull($value);
+        if ($int === null) {
+            return null;
+        }
+
+        // Gemini sentinel: 0 means "no limit".
+        if ($int === 0) {
+            return null;
+        }
+
+        return min($int, ReportQuery::LIST_LIMIT);
     }
 
     protected function schema(string $detail): IntentExtractionException

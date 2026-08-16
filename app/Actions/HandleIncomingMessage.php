@@ -157,7 +157,7 @@ class HandleIncomingMessage
      * patch. The inline keyboard makes field selection deterministic — the
      * model is only ever asked for a value, never for "which field".
      */
-    protected const EDITABLE_FIELDS = ['amount', 'transaction_date', 'counterparty', 'transaction_type', 'description'];
+    protected const EDITABLE_FIELDS = ['amount', 'transaction_date', 'counterparty', 'transaction_type', 'description', 'category'];
 
     /**
      * Edit tap → present an inline keyboard of editable fields (spec:
@@ -176,13 +176,16 @@ class HandleIncomingMessage
                 KeyboardButton::callback(__('messages.edit.field_counterparty'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'counterparty')->encode()),
                 KeyboardButton::callback(__('messages.edit.field_transaction_type'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'transaction_type')->encode()),
             ],
+           [
+               KeyboardButton::callback(__('messages.edit.field_description'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'description')->encode()),
+               KeyboardButton::callback(__('messages.confirmation.cancel'), CallbackPayload::transaction(CallbackPayload::ACTION_CANCEL, $pending->token)->encode()),
+           ],
             [
-                KeyboardButton::callback(__('messages.edit.field_description'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'description')->encode()),
-                KeyboardButton::callback(__('messages.confirmation.cancel'), CallbackPayload::transaction(CallbackPayload::ACTION_CANCEL, $pending->token)->encode()),
+                KeyboardButton::callback(__('messages.edit.field_category'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'category')->encode()),
             ],
-        ]);
+       ]);
 
-        $this->reply($platform, $user, $message->chatId, __('messages.edit.prompt'), $keyboard);
+       $this->reply($platform, $user, $message->chatId, __('messages.edit.prompt'), $keyboard);
     }
 
     /**
@@ -467,11 +470,15 @@ class HandleIncomingMessage
             'counterparty' => 'طرف حساب',
             'transaction_type' => 'نوع تراکنش',
             'description' => 'توضیحات',
+            'category' => 'دسته‌بندی',
         ];
         $label = $labels[$field] ?? $field;
 
-        return 'پیام جدید کاربر فقط مقدار جدیدِ «'.$label.'» برای اصلاح یک تراکنش قبلی است.'."\n"
-            .'تراکنش فعلی:'."\n".$this->summary->forIntent($reference)."\n"
+        return 'پیام جدید کاربر فقط مقدار جدیدِ «'.$label.'» برای اصلاح یک تراکنش قبلی است.'."
+"
+            .'تراکنش فعلی:'."
+".$this->summary->forIntent($reference)."
+"
             .'فقط '.$label.' را از این پیام استخراج کن و بقیه فیلدها را دقیقاً مثل تراکنش فعلی نگه دار.';
     }
 
@@ -495,8 +502,9 @@ class HandleIncomingMessage
                 'confidence' => $extracted->counterparty->confidence,
                 'inferred' => $extracted->counterparty->inferred,
             ] : null,
-            'transaction_type' => $extracted->type !== TransactionType::Unknown ? $extracted->type->value : null,
+           'transaction_type' => $extracted->type !== TransactionType::Unknown ? $extracted->type->value : null,
             'description' => $extracted->description,
+            'category' => $extracted->categoryId,
             default => null,
         };
 

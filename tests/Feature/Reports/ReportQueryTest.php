@@ -135,6 +135,62 @@ class ReportQueryTest extends TestCase
         $this->assertSame($latest->id, $result->rows->first()->id);
     }
 
+    public function test_list_with_explicit_limit_returns_exactly_n_rows(): void
+    {
+        $user = User::factory()->create();
+        Transaction::factory()->for($user)->count(5)->create();
+
+        $result = $this->query->transactionList($user, new ReportRequest(
+            kind: ReportKind::TransactionList,
+            limit: 5,
+        ));
+
+        $this->assertCount(5, $result->rows);
+        $this->assertFalse($result->hasMore);
+    }
+
+    public function test_list_with_explicit_limit_has_more_when_exceeding(): void
+    {
+        $user = User::factory()->create();
+        Transaction::factory()->for($user)->count(10)->create();
+
+        $result = $this->query->transactionList($user, new ReportRequest(
+            kind: ReportKind::TransactionList,
+            limit: 5,
+        ));
+
+        $this->assertCount(5, $result->rows);
+        $this->assertTrue($result->hasMore);
+    }
+
+    public function test_list_with_limit_larger_than_matches_returns_all_no_has_more(): void
+    {
+        $user = User::factory()->create();
+        Transaction::factory()->for($user)->count(3)->create();
+
+        $result = $this->query->transactionList($user, new ReportRequest(
+            kind: ReportKind::TransactionList,
+            limit: 10,
+        ));
+
+        $this->assertCount(3, $result->rows);
+        $this->assertFalse($result->hasMore);
+    }
+
+    public function test_list_with_limit_null_uses_default_20(): void
+    {
+        $user = User::factory()->create();
+        Transaction::factory()->for($user)->count(25)->create();
+
+        $result = $this->query->transactionList($user, new ReportRequest(
+            kind: ReportKind::TransactionList,
+            limit: null,
+        ));
+
+        $this->assertCount(20, $result->rows);
+        $this->assertTrue($result->hasMore);
+    }
+
     public function test_list_with_no_filters_spans_all_time(): void
     {
         $user = User::factory()->create();

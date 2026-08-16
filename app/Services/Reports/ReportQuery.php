@@ -40,25 +40,26 @@ class ReportQuery
             return $this->empty($request->kind, ReportEmptyReason::UnknownCategory, $request->categoryName);
         }
 
-        $rows = $this->filtered($user, $request)
-            ->with('category')
-            ->orderByDesc('transaction_date')
-            ->orderByDesc('id')
-            ->take(self::LIST_LIMIT + 1)
-            ->get();
+       $rows = $this->filtered($user, $request)
+           ->with('category')
+           ->orderByDesc('transaction_date')
+           ->orderByDesc('id')
+            ->take(($request->limit ?? self::LIST_LIMIT) + 1)
+           ->get();
 
-        if ($rows->isEmpty()) {
-            return $this->empty($request->kind, ReportEmptyReason::NoMatches, allTime: ! $request->hasPeriod());
-        }
+       if ($rows->isEmpty()) {
+           return $this->empty($request->kind, ReportEmptyReason::NoMatches, allTime: ! $request->hasPeriod());
+       }
 
-        $hasMore = $rows->count() > self::LIST_LIMIT;
+        $effectiveLimit = $request->limit ?? self::LIST_LIMIT;
+        $hasMore = $rows->count() > $effectiveLimit;
 
-        return new ReportResult(
-            kind: $request->kind,
-            rows: $hasMore ? $rows->take(self::LIST_LIMIT) : $rows,
-            hasMore: $hasMore,
-            allTime: ! $request->hasPeriod(),
-        );
+       return new ReportResult(
+           kind: $request->kind,
+            rows: $hasMore ? $rows->take($effectiveLimit) : $rows,
+           hasMore: $hasMore,
+           allTime: ! $request->hasPeriod(),
+       );
     }
 
     /**

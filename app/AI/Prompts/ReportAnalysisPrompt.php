@@ -54,10 +54,12 @@ CATEGORIES
   - اگر دسته‌ای ذکر نشد null بگذار.
 - counterparty: نام شخص، فقط اگر کاربر صریحاً شخصی را نام برد (مثل «علی»). ذکر نشد → null. اگر نام مبهم یا غیرقطعی است null بگذار.
 - amount: فیلتر مبلغ، فقط اگر کاربر ذکر کرد: {"op": "over"|"under"|"range", "min": عدد, "max": عدد} — مبلغ به تومان و عدد صحیح. over فقط min دارد، under فقط max، range هر دو. ذکر نشد → null.
+ - limit: تعداد نتایج، فقط وقتی کاربر صریحاً یک عدد گفته (مثل «۵ تا»، «۱۰ تراکنش»). عدد صحیح مثبت. ذکر نشد → null.
 
 قواعد مهم:
 - هیچ فیلتری را که در پیام نیست اختراع نکن — مقدارش null بماند.
 - اگر دوره زمانی ذکر نشد period_token=none.
+ - عبارت «آخرین N تراکنش» یا «N خرج اخیر» یعنی kind: transaction_list, limit: N, period_token: none.
 - اگر هم دوره ذکر شده هم تاریخ دقیق، از period_token استفاده کن.
 - در ادامه گفت‌وگو، اگر پیام جدید فقط بخشی از درخواست قبلی را دقیق‌تر می‌کند (مثل «فقط خوراک رو»)، همان فیلتر جدید را استخراج کن و بقیه را null بگذار — ادغام در خارج انجام می‌شود.
 - خروجی فقط و فقط یک JSON معتبر مطابق schema باشد.
@@ -84,6 +86,7 @@ PROMPT;
 - counterparty: ""
 - amount: {"op": "over", "min": 0, "max": 0}
 PROMPT;
+ - limit: 0
 
         return $this->systemPrompt($referenceDate).$defaults;
     }
@@ -134,6 +137,7 @@ PROMPT;
                         ],
                         'required' => ['op'],
                     ],
+                    'limit' => ['type' => ['integer', 'null'], 'minimum' => 1],
                 ],
                 'required' => ['kind', 'period_token'],
             ],
@@ -170,8 +174,9 @@ PROMPT;
                         'required' => ['op', 'min', 'max'],
                         'additionalProperties' => false,
                     ],
+                    'limit' => ['type' => 'integer', 'minimum' => 0],
                 ],
-                'required' => ['kind', 'period_token', 'from', 'to', 'category', 'counterparty', 'amount'],
+                'required' => ['kind', 'period_token', 'from', 'to', 'category', 'counterparty', 'amount', 'limit'],
                 'additionalProperties' => false,
             ],
         ];

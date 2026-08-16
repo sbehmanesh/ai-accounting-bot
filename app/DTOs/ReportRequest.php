@@ -27,8 +27,9 @@ final class ReportRequest
         public readonly ?string $categoryName = null,
         public readonly ?string $counterpartyName = null,
         public readonly ?AmountCondition $amount = null,
-        public readonly ?string $periodToken = null,
-    ) {}
+       public readonly ?string $periodToken = null,
+        public readonly ?int $limit = null,
+   ) {}
 
     /**
      * Whether a period boundary is set (either side).
@@ -75,8 +76,9 @@ final class ReportRequest
             'category' => $this->categoryId,
             'category_name' => $this->categoryName,
             'counterparty' => $this->counterpartyName,
-            'amount' => $this->amount?->toArray(),
-        ];
+           'amount' => $this->amount?->toArray(),
+            'limit' => $this->limit,
+       ];
     }
 
     /**
@@ -115,8 +117,10 @@ final class ReportRequest
             counterpartyName: isset($data['counterparty']) && is_string($data['counterparty']) && $data['counterparty'] !== ''
                 ? $data['counterparty'] : null,
             amount: $amount,
-            periodToken: isset($data['period_token']) && is_string($data['period_token']) && $data['period_token'] !== ''
-                ? $data['period_token'] : null,
-        );
+           periodToken: isset($data['period_token']) && is_string($data['period_token']) && $data['period_token'] !== ''
+               ? $data['period_token'] : null,
+            limit: isset($data['limit']) && (is_int($data['limit']) || (is_string($data['limit']) && $data['limit'] !== ''))
+                ? (int) $data['limit'] : null,
+       );
     }
 }
