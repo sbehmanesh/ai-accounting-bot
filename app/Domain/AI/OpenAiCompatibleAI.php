@@ -190,6 +190,11 @@ class OpenAiCompatibleAI implements MultimodalAI
 
         $usage = $created->usage ?? null;
 
+        $rawPayload = null;
+        if (config('ai.store_raw_response', false)) {
+            $rawPayload = $created->toArray();
+        }
+
         return new AIResponse(
             intent: $result,
             rawContent: $content,
@@ -198,6 +203,7 @@ class OpenAiCompatibleAI implements MultimodalAI
             completionTokens: $usage?->completionTokens ?? 0,
             totalTokens: $usage?->totalTokens ?? 0,
             latencyMs: $latencyMs,
+            rawProviderPayload: $rawPayload,
         );
     }
 

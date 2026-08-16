@@ -28,6 +28,7 @@ class AiRequest extends Model
         'total_tokens',
         'estimated_cost',
         'error',
+        'raw_response',
     ];
 
     /** @var array<string, string> */
@@ -38,6 +39,7 @@ class AiRequest extends Model
         'completion_tokens' => 'integer',
         'total_tokens' => 'integer',
         'estimated_cost' => 'decimal:6',
+        'raw_response' => 'json',
     ];
 
     /**

@@ -116,4 +116,16 @@ return [
 
     'intent_schema_provider' => env('OPENAI_INTENT_SCHEMA_PROVIDER', 'openai'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Raw response storage
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, the full LLM provider response (the entire chat-completion
+    | object) is stored as JSON in the ai_requests.raw_response column alongside
+    | the existing telemetry. Off by default — enable only for debugging.
+    */
+
+    'store_raw_response' => (bool) env('LLM_STORE_RAW_RESPONSE', false),
+
 ];

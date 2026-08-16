@@ -19,6 +19,10 @@ namespace App\DTOs;
  */
 final class AIResponse
 {
+    /**
+     * @param  array<string, mixed>|null  $rawProviderPayload  The full provider response as an array, only populated when
+     *                                                         config('ai.store_raw_response') is true. Null otherwise.
+     */
     public function __construct(
         public readonly TransactionIntent|DispatchResult|ReportRequest|null $intent,
         public readonly string $rawContent,
@@ -27,5 +31,6 @@ final class AIResponse
         public readonly int $completionTokens = 0,
         public readonly int $totalTokens = 0,
         public readonly float $latencyMs = 0.0,
+        public readonly ?array $rawProviderPayload = null,
     ) {}
 }

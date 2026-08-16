@@ -57,6 +57,7 @@ class RecordAiRequest
             'total_tokens' => $response->totalTokens,
             'estimated_cost' => $estimatedCost,
             'error' => $error,
+            'raw_response' => $response->rawProviderPayload,
         ]);
 
         Log::channel('ai')->info('AI request recorded', [
