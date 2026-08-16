@@ -1,0 +1,804 @@
+================================================================================
+  BOT CONVERSATION TEST SCENARIOS — AI Accounting Bot
+  Version: 1.0
+  Date: 2026-08-16
+  Language: Persian (with English annotations)
+  Purpose: Manual QA reference for all realistic user-bot interactions
+================================================================================
+
+TABLE OF CONTENTS
+  1. Greeting & Chit-Chat
+  2. Simple Expense & Income Entry
+  3. Currency Ambiguity (تومن Magnitude Disambiguation)
+  4. Informal Persian & Accent Variations
+  5. Edit & Correction Flows
+  6. Multi-Transaction Sessions
+  7. Long Follow-Up & Report Requests
+  8. Edge Cases & Boundaries
+  9. Currency Disambiguation Proposal (Prompt Engineering)
+
+================================================================================
+  SECTION 1: GREETING & CHIT-CHAT
+================================================================================
+
+--- Scenario 1.1: Basic greeting ---
+User: سلام
+Expected: Bot responds with a friendly Persian greeting, offers help.
+Note: Bot should not extract any transaction from this.
+
+--- Scenario 1.2: Time-of-day greeting ---
+User: صبح بخیر
+Expected: Bot responds with appropriate time-of-day greeting.
+
+--- Scenario 1.3: User asks bot's identity ---
+User: تو کی هستی؟
+Expected: Bot introduces itself as the accounting assistant.
+
+--- Scenario 1.4: User asks what bot can do ---
+User: چیکارا میتونی بکنی؟
+Expected: Bot lists its capabilities (record expenses/income, reports, etc.).
+
+--- Scenario 1.5: Mixed chit-chat then transaction ---
+User: سلام خوبی؟
+Bot: (responds)
+User: آره خوبم. راستی ۲۰ تومن ناهار دادم
+Expected: Bot acknowledges chit-chat, then extracts and confirms the transaction.
+
+--- Scenario 1.6: Emotional user ---
+User: امروز روز مزخرفی بود
+Expected: Bot shows empathy but does not extract a transaction.
+User: ۵۰ تومن تاکسی دادم سرما خوردم
+Expected: Bot extracts the transaction despite the emotional context.
+
+================================================================================
+  SECTION 2: SIMPLE EXPENSE & INCOME ENTRY
+================================================================================
+
+--- Scenario 2.1: Basic expense with explicit amount ---
+User: ۵۰۰ هزار تومن برای خرید لباس دادم
+Expected: Bot extracts:
+  - Amount: 500,000 tomans
+  - Category: shopping (clothing)
+  - Intent: expense
+  Confirms with user before persisting.
+
+--- Scenario 2.2: Basic income ---
+User: ۲۰ میلیون حقوق گرفتم
+Expected: Bot extracts:
+  - Amount: 20,000,000 tomans
+  - Category: income
+  - Intent: income
+
+--- Scenario 2.3: Minimal message — just amount and object ---
+User: ۳۰ تومن ناهار
+Expected: Bot extracts 30,000 tomans for lunch (food category).
+
+--- Scenario 2.4: Amount with Persian digits ---
+User: ۵۰ تومن کتاب
+Expected: Bot correctly parses Persian digits (۵۰ = 50 → 50,000 tomans).
+
+--- Scenario 2.5: Amount with English digits ---
+User: 50 تومن کتاب
+Expected: Bot correctly parses English digits same as Persian.
+
+--- Scenario 2.6: Amount with mixed digits (should not happen but test anyway) ---
+User: ۵0 تومن کتاب
+Expected: Bot should handle or ask for clarification.
+
+--- Scenario 2.7: Expense with date reference ---
+User: دیروز ۱۰۰ تومن مهمونی دادم
+Expected: Bot extracts amount and associates with yesterday's date.
+
+--- Scenario 2.8: Explicit "هزار" (thousand) usage ---
+User: پنجاه هزار تومن شارژ خریدم
+Expected: Bot correctly extracts 50,000 tomans.
+
+--- Scenario 2.9: Explicit "میلیون" (million) usage ---
+User: ۲ میلیون تومن قبض برق
+Expected: Bot correctly extracts 2,000,000 tomans.
+
+--- Scenario 2.10: "nothing spent" ---
+User: امروز هیچی خرج نکردم
+Expected: Bot acknowledges, no transaction created.
+
+================================================================================
+  SECTION 3: CURRENCY AMBIGUITY (تومن Magnitude Disambiguation)
+================================================================================
+
+NOTE: In colloquial Iranian Persian, users say "X تومن" but the actual
+meaning depends on context and generation. For example:
+  - For common items: "10 تومن" = 10,000 tomans (10 hezar toman)
+  - For large items: "10 تومن" = 10,000,000 tomans (10 million toman)
+
+The bot MUST use the transaction object (what was bought) to guess the
+correct magnitude using the price anchoring table (see Section 9).
+
+--- Scenario 3.1: "10 تومن" for bread (small purchase) ---
+User: ۱۰ تومن نون خریدم
+Expected: Bot interprets as 10,000 tomans (bread is cheap).
+Reasoning: نون (bread) is in the 5,000–50,000 toman range. "10" fits as 10,000.
+
+--- Scenario 3.2: "10 تومن" for taxi (medium purchase) ---
+User: ۱۰ تومن تاکسی
+Expected: Bot interprets as 10,000 tomans (taxi ride is moderate).
+Reasoning: تاکسی is in the 20,000–200,000 range. "10" fits as 10,000.
+
+--- Scenario 3.3: "10 تومن" for restaurant (medium-large) ---
+User: 1 تومن رستوران
+Expected: Bot interprets as 1,000,000 tomans.
+Reasoning: رستوران is in the 50,000–5,000,000 range. "1" could be 1,000,000.
+
+--- Scenario 3.4: "10 تومن" for car (very large purchase) ---
+User: ماشینو ۱۰ تومن فروختم
+Expected: Bot interprets as 10,000,000,000 tomans.
+Reasoning: ماشین (car) is in the 500M–20B range. "10" fits as 10B.
+
+--- Scenario 3.5: "10 تومن" for house (huge purchase) ---
+User: ۱۰ تومن خونه خریدم
+Expected: Bot interprets as 10,000,000,000 tomans (10 milliard).
+Reasoning: خونه is in the 2B–20B range. "10" fits as 10B.
+
+--- Scenario 3.6: "10 تومن" for fuel (ambiguous medium) ---
+User: ۱۰ تومن بنزین زدم
+Expected: Bot interprets as 10,000 tomans (partial tank).
+Reasoning: بنزین is in the 10,000–500,000 range. "10" fits as 10,000.
+
+--- Scenario 3.7: "10 تومن" for mobile top-up ---
+User: ۱۰ تومن شارژ خریدم
+Expected: Bot interprets as 10,000 tomans.
+Reasoning: شارژ موبایل is in the 1,000–100,000 range. "10" fits as 10,000.
+
+--- Scenario 3.8: "10 تومن" for rent ---
+User: ۱۰ تومن اجاره دادم
+Expected: Bot interprets as 10,000,000 tomans.
+Reasoning: اجاره is in the 5M–50M range. "10" fits as 10M.
+
+--- Scenario 3.9: "10 تومن" for salary ---
+User: ۱۰ تومن حقوق گرفتم
+Expected: Bot interprets as 10,000,000 tomans.
+Reasoning: حقوق is in the 5M–100M range. "10" fits as 10M.
+
+--- Scenario 3.10: "1 تومن" for bread (minimum edge) ---
+User: 10 تومن نون
+Expected: Bot interprets as 10,000 tomans (bread minimum).
+
+--- Scenario 3.11: "100 تومن" for taxi (clarifies magnitude) ---
+User: ۱۰۰ تومن تاکسی
+Expected: Bot interprets as 100,000 tomans (100 hezar).
+Reasoning: "100 تومن" in taxi context = 100,000 tomans explicitly.
+
+--- Scenario 3.12: "100 تومن" for car (different magnitude) ---
+User: ۱۰۰ تومن ماشین
+Expected: Bot interprets as 100,000,000 tomans (100 million).
+Reasoning: Same "100 تومن" but car context shifts it to millions.
+
+--- Scenario 3.13: Explicit amount — no ambiguity ---
+User: ۵۰۰ هزار تومن
+Expected: Bot extracts exactly 500,000 tomans. No disambiguation needed.
+
+--- Scenario 3.14: Mixed informal and formal in one message ---
+User: ۲۰ تومن تاکسی و ۲ میلیون اجاره دادم
+Expected: Bot extracts:
+  - تاکسی: 20,000 tomans (disambiguated from "20 تومن")
+  - اجاره: 2,000,000 tomans (explicit "2 میلیون")
+
+--- Scenario 3.15: User says "10" without "تومن" ---
+User: ۱۰ تاکسی
+Expected: Bot infers unit as tomans and applies taxi context → 10,000 tomans.
+
+--- Scenario 3.16: "50 تومن" for very different items in same session ---
+User: ۵۰ تومن ناهار
+Bot: confirms 50,000 tomans
+User: ۵۰ تومن هم شارژ خریدم
+Expected: Bot confirms 50,000 tomans for top-up too (both in similar range).
+
+--- Scenario 3.17: "50 تومن" for rent (should be millions) ---
+User: ۵۰ تومن اجاره
+Expected: Bot interprets as 50,000,000 tomans (50 million).
+Reasoning: اجاره in the millions range. "50" in that context = 50 million.
+
+--- Scenario 3.18: Extreme ambiguity — "2 تومن" for multiple items ---
+User: ۲ تومن نون
+Expected: 2,000 tomans. Bot should lean toward 2,000 (bread low-end).
+User: ۲ تومن ماشین
+Expected: 2,000,000,000 tomans (2 milliard, car context).
+Reasoning: Same "2 تومن" but completely different magnitudes based on object.
+
+================================================================================
+  SECTION 4: INFORMAL PERSIAN & ACCENT VARIATIONS
+================================================================================
+
+--- Scenario 4.1: Colloquial shortening — no unit ---
+User: ۵۰ دادم شارژ
+Expected: Bot infers "50,000 tomans" for mobile top-up.
+Note: User omitted "تومن" entirely.
+
+--- Scenario 4.2: Colloquial shortening — no verb ---
+User: ۲۰ ناهار
+Expected: Bot extracts 20,000 tomans for lunch.
+
+--- Scenario 4.3: Very informal — "دادم" placement ---
+User: دادم ۳۰ تومن واسه ناهار
+Expected: Bot extracts 30,000 tomans for lunch despite inverted word order.
+
+--- Scenario 4.4: Accent: Tehrani colloquial ---
+User: میخوام بگم ۲۰ تومن دادم ناهار
+Expected: Bot extracts 20,000 tomans for lunch.
+Note: "میخوام" instead of formal "می‌خواهم".
+
+--- Scenario 4.5: Accent: Southern/Isfahani influence ---
+User: ۵۰ تومن دادم واسه نون
+Expected: Bot extracts 50,000 tomans for bread.
+Note: "واسه" instead of "برای".
+
+--- Scenario 4.6: Accent: Azerbaijani-influenced Persian ---
+User: ۲۰ تومن ناهارا دادم
+Expected: Bot extracts 20,000 tomans for lunch.
+Note: "ناهارا" instead of "ناهار را".
+
+--- Scenario 4.7: Typo: missing character ---
+User: من ۵۰هرار تومن بابت قبا دادم
+Expected: Bot recovers "پنجاه هزار" (50,000) for "قبا" (likely "غذا" — food).
+Note: "هرار" is typo for "هزار", "قبا" is typo for "غذا".
+
+--- Scenario 4.8: Typo: repeated character ---
+User: ۲۰۰۰۰۰ تومن خرج کردم
+Expected: Bot should parse "200000" as 200,000 tomans.
+Note: User accidentally held the zero key.
+
+--- Scenario 4.9: Typo: Persian keyboard layout slip ---
+User: 50 تومن فاقسی
+Expected: Bot recovers "تاکسی" from "فاقسی" (keyboard layout slip).
+Note: On Persian keyboard, "فاقسی" is what you get typing "taksi" in Latin mode.
+
+--- Scenario 4.10: Mixed Persian and English ---
+User: 500 تومن gas زدم
+Expected: Bot extracts 500,000 tomans for fuel (gas).
+Note: "gas" is English, bot should map to بنزین/سوخت.
+
+--- Scenario 4.11: Mixed Persian and English — full sentence ---
+User: today 200 تومن lunch دادم
+Expected: Bot extracts 200,000 tomans for lunch.
+Note: Mixed-language sentence, bot should handle.
+
+--- Scenario 4.12: English numbers with Persian words ---
+User: 150 تومن کافی شاپ
+Expected: Bot extracts 150,000 tomans for coffee shop.
+
+--- Scenario 4.13: Abbreviated Persian ---
+User: ۲۰ ت ناهار
+Expected: Bot interprets "ت" as "تومن" → 20,000 tomans.
+
+--- Scenario 4.14: Using "هزار" in informal way ---
+User: ۲۰۰ هزار دادم
+Expected: Bot extracts 200,000 tomans.
+
+--- Scenario 4.15: Using "میل" instead of "میلیون" ---
+User: ۲ میل خرج کردم
+Expected: Bot extracts 2,000,000 tomans.
+
+--- Scenario 4.16: Using "ت" for "تومان" and dropping unit entirely ---
+User: ۵۰ ت نون
+Expected: Bot extracts 50,000 tomans for bread.
+
+--- Scenario 4.17: Emoji in message ---
+User: ۲۰ تومن ناهار 😋
+Expected: Bot ignores emoji and extracts 20,000 tomans for lunch.
+
+--- Scenario 4.18: Multiple emojis ---
+User: 😡 ۱۰۰ تومن جریمه شدم 🚔
+Expected: Bot extracts 100,000 tomans for fine (expense).
+
+================================================================================
+  SECTION 5: EDIT & CORRECTION FLOWS
+================================================================================
+
+--- Scenario 5.1: User corrects amount (simple) ---
+User: ۵۰ تومن ناهار
+Bot: (confirms 50,000 tomans for lunch)
+User: نه ۸۰ تومن بود
+Expected: Bot updates amount to 80,000 tomans, re-confirms.
+
+--- Scenario 5.2: User corrects amount (with "اشتباه") ---
+User: ۲۰ تومن تاکسی
+Bot: (confirms)
+User: اشتباه گفتم ۳۰ تومن
+Expected: Bot updates amount to 30,000 tomans.
+
+--- Scenario 5.3: User corrects category/description ---
+User: ۲۰۰ تومن تاکسی
+Bot: (confirms transportation category)
+User: اسنپ بود نه تاکسی
+Expected: Bot updates description to "اسنپ" (Snapp), keeps category and amount.
+
+--- Scenario 5.4: User cancels a transaction ---
+User: ۳۰ تومن کتاب
+Bot: (confirms)
+User: بیخیال، اشتباه گفتم
+Expected: Bot discards the pending transaction.
+
+--- Scenario 5.5: User cancels with different phrasing ---
+User: ۵۰ تومن ناهار
+Bot: (confirms)
+User: ولش کن
+Expected: Bot discards the pending transaction.
+
+--- Scenario 5.6: User cancels with "نه" ---
+User: ۲۰ تومن شارژ
+Bot: (confirms)
+User: نه هیچی
+Expected: Bot discards the transaction.
+
+--- Scenario 5.7: Multi-turn nested correction ---
+User: ۱۰۰ تومن رستوران
+Bot: (confirms 100,000 tomans)
+User: نه ۱۵۰
+Bot: (updates to 150,000)
+User: آها نه ۱۲۰ تومن بود با احتساب انعام
+Expected: Bot updates to 120,000 tomans. Final confirmation should mention tip.
+
+--- Scenario 5.8: Correction after confirmation (belated) ---
+User: ۵۰ تومن ناهار
+Bot: (confirms and persists)
+User: (5 minutes later) راستی اون ناهار ۷۰ تومن بود
+Expected: Bot locates the recent transaction and updates it.
+
+--- Scenario 5.9: Correction of a past transaction from yesterday ---
+User: دیروز گفتم ۵۰ تومن ناهار ولی ۷۰ تومن بود
+Expected: Bot locates yesterday's 50,000 toman lunch transaction and updates to 70,000.
+
+--- Scenario 5.10: User corrects intent (expense → income) ---
+User: ۲۰۰ تومن دادم
+Bot: (classifies as expense)
+User: نه بابا گرفتمش
+Expected: Bot reclassifies as income (200,000 tomans received).
+
+--- Scenario 5.11: User corrects date ---
+User: امروز ۵۰ تومن ناهار
+Bot: (confirms with today)
+User: نه مال دیروز بود
+Expected: Bot updates the transaction date to yesterday.
+
+--- Scenario 5.12: User corrects but bot misheard — second correction ---
+User: ۱۰۰ تومن خرید
+Bot: (confirms 10,000 tomans — wrong magnitude!)
+User: نه ۱۰۰ هزار تومن!
+Expected: Bot updates to 100,000 tomans. This tests that bot recovers from its own
+         disambiguation error when user explicitly corrects with "هزار".
+
+--- Scenario 5.13: User corrects via "delete" command ---
+User: ۲۰ تومن ناهار
+Bot: (confirms)
+User: حذفش کن
+Expected: Bot deletes the pending transaction.
+
+--- Scenario 5.14: User edits by restating differently ---
+User: ۲۰ تومن ناهار
+Bot: (confirms)
+User: ببین ۲۰ تومن ناهار و ۱۰ تومن نوشابه
+Expected: Bot replaces the single transaction with two transactions.
+
+--- Scenario 5.15: Ambiguous correction — bot should ask ---
+User: ۲۰ تومن ناهار
+Bot: (confirms 20,000 tomans)
+User: ۳۰
+Expected: Bot should ask: "منظورت ۳۰ هزار تومن هست؟" (confirming the ambiguous "30").
+
+================================================================================
+  SECTION 6: MULTI-TRANSACTION SESSIONS
+================================================================================
+
+--- Scenario 6.1: Multiple expenses in one message ---
+User: امروز ۲۰ تومن صبحانه، ۵۰ تومن ناهار و ۳۰ تومن شام دادم
+Expected: Bot extracts three separate transactions:
+  - 20,000 tomans — breakfast (food)
+  - 50,000 tomans — lunch (food)
+  - 30,000 tomans — dinner (food)
+
+--- Scenario 6.2: Multiple expenses in one message — mixed categories ---
+User: ۲۰ تومن تاکسی، ۵۰ تومن ناهار و ۱۰ تومن شارژ
+Expected: Bot extracts three transactions with different categories:
+  - 20,000 tomans — transportation
+  - 50,000 tomans — food
+  - 10,000 tomans — utilities
+
+--- Scenario 6.3: Sequential transactions over time ---
+User: ۲۰ تومن تاکسی
+Bot: (confirms)
+User: (5 min later) ۳۰ تومن ناهار
+Bot: (confirms)
+User: (1 hour later) ۱۰۰ تومن خرید
+Expected: Three independent transactions, each with correct timestamps.
+
+--- Scenario 6.4: Income and expense mixed in session ---
+User: ۵۰ تومن حقوق گرفتم
+Bot: (confirms income)
+User: ۲۰ تومنشو خرج کردم
+Expected: Bot records one income (50,000 tomans) and one expense (20,000 tomans).
+         Optionally links them.
+
+--- Scenario 6.5: Rapid-fire transactions ---
+User: ۱۰ تومن نون
+User: ۲۰ تومن پنیر
+User: ۳۰ تومن شیر
+Expected: Bot extracts three separate transactions without requiring confirmation
+         between each (or queues them for batch confirmation).
+
+--- Scenario 6.6: Transaction with "و" (and) connector ---
+User: ۲۰ تومن ناهار و ۱۰ تومن نوشابه
+Expected: Bot extracts two separate transactions.
+
+--- Scenario 6.7: Transaction with "با" (with) connector — same transaction? ---
+User: ۲۰ تومن ناهار با نوشابه
+Expected: Bot should interpret as one transaction (20,000 tomans for lunch with drink).
+         Not two separate entries.
+
+--- Scenario 6.8: Same amount, different items in session ---
+User: ۲۰ تومن تاکسی
+User: ۲۰ تومن ناهار
+User: ۲۰ تومن شارژ
+Expected: Bot correctly assigns different categories:
+  - transportation, food, utilities
+  - All correctly disambiguated to 20,000 tomans each.
+
+--- Scenario 6.9: Dozens of transactions in one session ---
+User: (lists 15 different expenses in separate messages)
+Expected: Bot handles all without performance degradation. Each confirmed.
+
+--- Scenario 6.10: User references previous transaction in same session ---
+User: ۲۰ تومن ناهار
+Bot: (confirms)
+User: ۱۰ تومنم دادم واسه دسر
+Expected: Bot extracts 10,000 tomans for dessert (separate transaction).
+
+================================================================================
+  SECTION 7: LONG FOLLOW-UP & REPORT REQUESTS
+================================================================================
+
+--- Scenario 7.1: Report request mid-conversation ---
+User: ۲۰ تومن ناهار
+Bot: (confirms)
+User: ۳۰ تومن تاکسی
+Bot: (confirms)
+User: کل خرج امروزم چقدر شد؟
+Expected: Bot sums today's transactions (50,000 tomans) and reports.
+
+--- Scenario 7.2: Category-specific report ---
+User: ۲۰ تومن ناهار، ۳۰ تومن تاکسی، ۵۰ تومن شام
+Bot: (confirms all)
+User: جمع خرجای غذا چقدر شد؟
+Expected: Bot sums only food transactions (70,000 tomans).
+
+--- Scenario 7.3: Yesterday's report ---
+User: دیروز چقدر خرج کردم؟
+Expected: Bot queries yesterday's transactions and reports total.
+
+--- Scenario 7.4: Drill-down on past transaction ---
+User: دیروز چقدر خرج کردم؟
+Bot: (responds: 150,000 tomans)
+User: اون ۵۰ تومن برای چی بود؟
+Expected: Bot provides details of the 50,000 toman transaction from yesterday.
+
+--- Scenario 7.5: Monthly report ---
+User: خرجای این ماه چقدر شد؟
+Expected: Bot sums all transactions for the current month.
+
+--- Scenario 7.6: Report with category filter ---
+User: جمع خرجای خوراک این ماه
+Expected: Bot returns total food expenses for the month.
+
+--- Scenario 7.7: Conversational chit-chat then transaction then report ---
+User: سلام خوبی؟
+Bot: (responds)
+User: امروز خیلی شلوغ بود
+Bot: (responds)
+User: راستی ۳۰ تومن ناهار دادم
+Bot: (confirms)
+User: ۲۰ تومنم تاکسی
+Bot: (confirms)
+User: خوب حالا بگو ببینم امروز چقدر خرج کردم
+Expected: Bot reports 50,000 tomans total for today.
+
+--- Scenario 7.8: User asks for advice ---
+User: به نظرت این ماه زیاد خرج کردم؟
+Expected: Bot should provide monthly total and possibly compare to previous month,
+         but not give financial advice beyond data.
+
+--- Scenario 7.9: Long conversation with many turns ---
+User: (20+ messages mixing chit-chat, transactions, edits, and report requests)
+Expected: Bot maintains context throughout, correctly tracking all transactions
+         and responding to reports based on accumulated data.
+
+--- Scenario 7.10: User asks about a specific category over time ---
+User: این هفته چقدر تاکسی گرفتم؟
+Expected: Bot sums transportation expenses for the week.
+
+--- Scenario 7.11: User asks "what did I buy yesterday?" ---
+User: دیروز چی خریدم؟
+Expected: Bot lists yesterday's transactions with amounts and categories.
+
+--- Scenario 7.12: Report after correction ---
+User: ۵۰ تومن ناهار
+Bot: (confirms)
+User: نه ۷۰ تومن
+Bot: (updates)
+User: خب امروز چقدر خرج کردم؟
+Expected: Bot reports 70,000 tomans, not the original 50,000.
+
+================================================================================
+  SECTION 8: EDGE CASES & BOUNDARIES
+================================================================================
+
+--- Scenario 8.1: Zero amount ---
+User: امروز هیچی خرج نکردم
+Expected: Bot acknowledges. No transaction created.
+
+--- Scenario 8.2: Very large amount — house ---
+User: ۵۰۰ میلیون تومن خونه خریدم
+Expected: Bot correctly parses 500,000,000 tomans.
+
+--- Scenario 8.3: Very large amount — "milliard" ---
+User: ۲ میلیارد تومن زمین خریدم
+Expected: Bot correctly parses 2,000,000,000 tomans.
+
+--- Scenario 8.4: Minimum amount — 1000 tomans ---
+User: ۱۰۰۰ تومن آدامس
+Expected: Bot accepts 1000 tomans as valid.
+Note: 1000 tomans is the minimum meaningful unit. Nothing below this.
+
+--- Scenario 8.5: Sub-1000 amount — should be rejected ---
+User: ۵۰۰ تومن
+Expected: Bot should flag this as below minimum or ask for clarification.
+Note: Nothing in Iran costs 500 tomans.
+
+--- Scenario 8.6: User says "10" without any unit ---
+User: ۱۰ دادم
+Expected: Bot should ask: "۱۰ تومن؟ ۱۰ هزار تومن؟" (clarify unit).
+
+--- Scenario 8.7: User says "10" without unit but with context ---
+User: ۱۰ نون
+Expected: Bot infers 10,000 tomans (bread context + no unit defaults to تومن).
+
+--- Scenario 8.8: Foreign currency — dollar ---
+User: ۱۰ دلار دادم واسه فلان
+Expected: Bot should flag as foreign currency, not extract as tomans.
+         Ideally: "متاسفانه در حال حاضر فقط تومان پشتیبانی میشه."
+
+--- Scenario 8.9: Foreign currency — euro ---
+User: ۵ یورو
+Expected: Same as dollar — flagged, not extracted.
+
+--- Scenario 8.10: Non-transaction message ---
+User: هوا امروز خیلی خوبه
+Expected: Bot responds conversationally. No transaction extracted.
+
+--- Scenario 8.11: Message with numbers but no transaction ---
+User: من ۳ تا بچه دارم
+Expected: Bot should NOT extract 3 as an amount. No transaction.
+
+--- Scenario 8.12: Message with price but not a transaction ---
+User: قیمت دلار شده ۵۰ تومن
+Expected: Bot should NOT extract a transaction. This is informational.
+Note: Tricky — "۵۰ تومن" appears but is about exchange rate, not spending.
+
+--- Scenario 8.13: User talks about future plans ---
+User: فردا میخوام ۲۰۰ تومن خرید کنم
+Expected: Bot should recognize this as future intent, not a current transaction.
+         Ideally: "میخوای ثبتش کنم برای فردا؟" (ask if user wants to schedule).
+
+--- Scenario 8.14: User talks about hypothetical ---
+User: اگه ۲۰۰ تومن میدادم چی میشد؟
+Expected: Bot should NOT extract a transaction. Hypothetical.
+
+--- Scenario 8.15: Extreme informal: Fingilish (Persian in Latin script) ---
+User: 20 toman nahar dadam
+Expected: Bot should understand Fingilish and extract 20,000 tomans for lunch.
+
+--- Scenario 8.16: Fingilish with mixed scripts ---
+User: 20 toman ناهار دادم
+Expected: Bot handles mixed script. Extracts 20,000 tomans for lunch.
+
+--- Scenario 8.17: Very long message with multiple transactions ---
+User: (200+ character message listing 10+ expenses)
+Expected: Bot extracts all transactions correctly without truncation.
+
+--- Scenario 8.18: User sends empty message ---
+User: (empty)
+Expected: Bot asks user to repeat or ignores.
+
+--- Scenario 8.19: User sends only emojis ---
+User: 😡 🚗
+Expected: Bot should ask what the user means, not guess.
+
+--- Scenario 8.20: User sends Persian date ---
+User: ۱۴۰۵/۰۵/۲۵ ۵۰ تومن ناهار
+Expected: Bot extracts transaction with the specified Persian date.
+
+--- Scenario 8.21: Negative amount (refund) ---
+User: ۲۰ تومن پس گرفتم از رستوران
+Expected: Bot should treat as income (refund) of 20,000 tomans.
+
+--- Scenario 8.22: Split payment ---
+User: ناهار ۱۰۰ تومن شد، نصفشو من دادم
+Expected: Bot should extract 50,000 tomans as the user's share.
+
+--- Scenario 8.23: "هر کدوم" (each) pricing ---
+User: ۳ تا کتاب هر کدوم ۲۰ تومن
+Expected: Bot should extract 60,000 tomans total (3 × 20,000).
+
+--- Scenario 8.24: User sends voice-to-text artifact ---
+User: راستی ۲۰ تومن ناهار. دادم. دیروز.
+Expected: Bot handles the broken-up sentence structure (common with voice-to-text).
+         Extracts 20,000 tomans for lunch yesterday.
+
+--- Scenario 8.25: Abjad numerals (very rare, but test) ---
+User: ک تومن ناهار
+Expected: Bot should handle or ask for clarification.
+Note: "ک" = 20 in Abjad. Very rare but some users might use it.
+
+================================================================================
+  SECTION 9: CURRENCY DISAMBIGUATION PROPOSAL (Prompt Engineering)
+================================================================================
+
+This section documents the prompt-engineering approach for fixing the
+Iranian تومن ambiguity. The contents of this section are designed to be
+copy-pasted or adapted into the LLM system prompt.
+
+--- Proposal Summary ---
+
+Problem: Iranian users say "X تومن" but X can mean X×1,000, X×10,000,
+X×100,000, or X×1,000,000 depending on the transaction object and the
+speaker's generation. The LLM needs a reference to guess correctly.
+
+Solution: Inject a real-world price anchoring table into the system prompt
+so the LLM can cross-reference the transaction object against known price
+ranges and pick the most plausible magnitude.
+
+--- Price Anchoring Table (for System Prompt Injection) ---
+
+The following table maps common Iranian goods/services to their approximate
+real-world price ranges in tomans (as of 2026, Iran). When the user says
+"X تومن" without explicit units (هزار، میلیون), the LLM shall use this
+table to infer the intended magnitude.
+
+| # | Object / Service (Persian)    | English              | Price Range (tomans)     | Category       |
+|---|-------------------------------|----------------------|--------------------------|----------------|
+| 1 | نون / نان / bread              | Bread                | 5,000 – 50,000           | food           |
+| 2 | شیر / milk                     | Milk                 | 10,000 – 50,000          | food           |
+| 3 | ماست / yogurt                   | Yogurt               | 20,000 – 80,000          | food           |
+| 4 | پنیر / cheese                   | Cheese               | 20,000 – 100,000         | food           |
+| 5 | چای / tea                       | Tea (out)            | 10,000 – 50,000          | food           |
+| 6 | قهوه / coffee                   | Coffee               | 30,000 – 150,000         | food           |
+| 7 | آب معدنی / water                 | Bottled water        | 5,000 – 20,000           | food           |
+| 8 | نوشابه / soda                   | Soft drink           | 10,000 – 40,000          | food           |
+| 9 | ساندویچ / sandwich               | Sandwich             | 30,000 – 150,000         | food           |
+|10 | پیتزا / pizza                   | Pizza                | 100,000 – 400,000        | food           |
+|11 | ناهار / lunch                   | Lunch (restaurant)   | 50,000 – 500,000         | food           |
+|12 | شام / dinner                    | Dinner (restaurant)  | 50,000 – 500,000         | food           |
+|13 | صبحانه / breakfast              | Breakfast (out)      | 30,000 – 200,000         | food           |
+|14 | رستوران / restaurant            | Restaurant meal      | 100,000 – 1,000,000      | food           |
+|15 | کباب / kebab                    | Kebab meal           | 150,000 – 500,000        | food           |
+|16 | فست فود / fast food             | Fast food            | 50,000 – 300,000         | food           |
+|17 | میوه / fruit                    | Fruit                | 20,000 – 200,000         | food           |
+|18 | سبزی / vegetables               | Vegetables           | 10,000 – 100,000         | food           |
+|19 | آجیل / nuts                     | Nuts                 | 50,000 – 500,000         | food           |
+|20 | شیرینی / sweets                 | Sweets/pastries      | 30,000 – 300,000         | food           |
+|21 | بستنی / ice cream               | Ice cream            | 10,000 – 80,000          | food           |
+|22 | تاکسی / taxi                    | Taxi ride            | 20,000 – 200,000         | transportation |
+|23 | اسنپ / Snapp                    | Ride-hailing (Snapp) | 20,000 – 250,000         | transportation |
+|24 | تپسی / Tapsi                    | Ride-hailing (Tapsi) | 20,000 – 250,000         | transportation |
+|25 | اتوبوس / bus                    | Bus fare             | 2,000 – 15,000           | transportation |
+|26 | مترو / metro                    | Metro fare           | 2,000 – 10,000           | transportation |
+|27 | بنزین / fuel / gas              | Fuel (gasoline)      | 30,000 – 500,000         | transportation |
+|28 | گازوئیل / diesel                | Diesel               | 10,000 – 300,000         | transportation |
+|29 | پارکینگ / parking               | Parking fee          | 10,000 – 100,000         | transportation |
+|30 | شارژ موبایل / top-up            | Mobile top-up        | 10,000 – 100,000         | utilities      |
+|31 | اینترنت / internet              | Internet bill        | 50,000 – 500,000         | utilities      |
+|32 | قبض برق / electricity bill      | Electricity bill     | 50,000 – 5,000,000       | utilities      |
+|33 | قبض آب / water bill             | Water bill           | 30,000 – 500,000         | utilities      |
+|34 | قبض گاز / gas bill              | Gas bill             | 50,000 – 2,000,000       | utilities      |
+|35 | تلفن / phone bill               | Landline bill        | 10,000 – 100,000         | utilities      |
+|36 | لباس / clothing                 | Clothing             | 100,000 – 2,000,000      | shopping       |
+|37 | کفش / shoes                     | Shoes                | 200,000 – 3,000,000      | shopping       |
+|38 | کیف / bag                       | Bag                  | 100,000 – 2,000,000      | shopping       |
+|39 | عطر / perfume                   | Perfume              | 100,000 – 2,000,000      | shopping       |
+|40 | لوازم آرایش / cosmetics         | Cosmetics            | 100,000 – 2,000,000      | shopping       |
+|41 | کتاب / book                     | Book                 | 50,000 – 500,000         | shopping       |
+|42 | لوازم التحریر / stationery      | Stationery           | 10,000 – 200,000         | shopping       |
+|43 | اسباب بازی / toy                | Toy                  | 100,000 – 2,000,000      | shopping       |
+|44 | طلا / gold                      | Gold                 | 10,000,000 – 100,000,000 | shopping       |
+|45 | موبایل / phone (device)         | Mobile phone         | 5,000,000 – 50,000,000   | electronics    |
+|46 | لپتاپ / laptop                  | Laptop               | 20,000,000 – 100,000,000 | electronics    |
+|47 | هدفون / headphones              | Headphones           | 500,000 – 5,000,000      | electronics    |
+|48 | اجاره / rent                    | Rent                 | 5,000,000 – 50,000,000   | housing        |
+|49 | رهن / deposit                   | Rental deposit       | 100,000,000 – 1,000,000,000 | housing    |
+|50 | خونه / house                    | House purchase       | 2,000,000,000 – 20,000,000,000 | housing |
+|51 | زمین / land                     | Land purchase        | 500,000,000 – 10,000,000,000 | housing   |
+|52 | ماشین / car                     | Car purchase         | 500,000,000 – 2,000,000,000 | vehicle    |
+|53 | موتور / motorcycle              | Motorcycle           | 50,000,000 – 300,000,000 | vehicle        |
+|54 | تعمیر ماشین / car repair        | Car repair           | 500,000 – 20,000,000     | vehicle        |
+|55 | بیمه / insurance                | Insurance            | 1,000,000 – 20,000,000   | financial      |
+|56 | دکتر / doctor                   | Doctor visit         | 50,000 – 500,000         | healthcare     |
+|57 | دارو / medicine                 | Medicine             | 20,000 – 500,000         | healthcare     |
+|58 | دندانپزشک / dentist             | Dentist              | 500,000 – 10,000,000     | healthcare     |
+|59 | آزمایش / lab test               | Medical test         | 100,000 – 2,000,000      | healthcare     |
+|60 | عینک / glasses                  | Eyeglasses           | 500,000 – 5,000,000      | healthcare     |
+|61 | آرایشگاه / barber               | Barber/hairdresser   | 50,000 – 300,000         | personal       |
+|62 | باشگاه / gym                    | Gym membership       | 200,000 – 2,000,000      | personal       |
+|63 | سیگار / cigarettes              | Cigarettes           | 50,000 – 200,000         | personal       |
+|64 | حقوق / salary                   | Salary (income)      | 5,000,000 – 50,000,000   | income         |
+|65 | فریلنس / freelance              | Freelance income     | 5,000,000 – 100,000,000  | income         |
+|66 | فروش / sale                     | Sale income          | 1,000,000 – 500,000,000  | income         |
+|67 | هدیه / gift                     | Gift (income)        | 500,000 – 20,000,000     | income         |
+|68 | قرض / loan                      | Loan (income/expense)| 1,000,000 – 100,000,000  | financial      |
+
+--- Disambiguation Rules ---
+
+Rule 1: Explicit units take priority.
+  If the user says "هزار", "میلیون", "میلیارد" → use the explicit amount.
+  Example: "۵۰ هزار تومن" → 50,000 tomans (no guessing needed).
+
+Rule 2: Context-based magnitude inference.
+  When the user says "X تومن" without explicit units:
+  a. Identify the transaction object (e.g., "نون", "تاکسی", "ماشین").
+  b. Look up the object in the price anchoring table.
+  c. Find the price range that X could plausibly fit in as the most
+     significant digits.
+  d. Pick the magnitude that places X in the middle of the range.
+
+  Examples:
+  - "10 تومن نون" → Range: 5,000–50,000. "10" as 10,000 fits perfectly.
+    → 10,000 tomans.
+  - "10 تومن بنزین" → Range: 30,000–500,000. "10" as 100,000 fits.
+    → 100,000 tomans.
+  - "10 تومن رستوران" → Range: 100,000–1,000,000. "10" as 100,000 or 1,000,000.
+    → 100,000 tomans (conservative).
+  - "10 تومن ماشین" → Range: 500M–2B. "10" as 1,000,000,000 fits.
+    → 1,000,000,000 tomans (1 milliard).
+
+Rule 3: No sub-1000 toman amounts.
+  If the inferred amount is below 1000 tomans, it's an error.
+  Never output a transaction with amount < 1000.
+
+Rule 4: When ambiguous between two magnitudes, pick the lower one.
+  If "10 تومن" could be 100,000 or 1,000,000 in a given context,
+  default to the lower magnitude. The user can correct it (see edit scenarios).
+
+Rule 5: When the object is not in the table, use general knowledge.
+  The LLM has general world knowledge about prices. Fall back to that
+  if the object isn't in the table, but still apply the magnitude logic.
+
+--- Prompt Injection Example ---
+
+Below is an example of how the price anchoring table and rules can be
+injected into the LLM system prompt:
+
+```
+[SYSTEM PROMPT ADDITION — IRANIAN CURRENCY DISAMBIGUATION]
+
+When parsing amounts from Persian text, be aware of the Iranian تومن
+ambiguity: users often say "X تومن" without specifying هزار (thousand)
+or میلیون (million). The actual amount depends on what they bought.
+
+Use the following price reference table to determine the correct magnitude:
+
+[INSERT PRICE ANCHORING TABLE FROM ABOVE]
+
+Rules:
+1. If the user explicitly says هزار/میلیون/میلیارد, use that amount as-is.
+2. Otherwise, match the transaction object to the table and infer magnitude.
+3. Never output amounts below 1000 tomans.
+4. When unsure between two magnitudes, default to the lower one.
+5. Always confirm the interpreted amount with the user before persisting.
+
+Example interpretations:
+- "۱۰ تومن نون" → 10,000 تومان (bread is cheap)
+- "۱۰ تومن بنزین" → 100,000 تومان (fuel is moderate)
+- "۱۰ تومن رستوران" → 100,000 تومان (restaurant meal)
+- "۱۰ تومن ماشین" → 1,000,000,000 تومان (car is expensive)
+- "۵۰ هزار تومن" → 50,000 تومان (explicit, no guessing)
+```
+
+================================================================================
+  END OF TEST SCENARIO FILE
+================================================================================
