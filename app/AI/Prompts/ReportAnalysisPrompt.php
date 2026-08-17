@@ -85,8 +85,8 @@ PROMPT;
 - category: ""
 - counterparty: ""
 - amount: {"op": "over", "min": 0, "max": 0}
+- limit: 0
 PROMPT;
- - limit: 0
 
         return $this->systemPrompt($referenceDate).$defaults;
     }

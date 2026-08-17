@@ -293,96 +293,347 @@ Expected: Bot extracts 100,000 tomans for fine (expense).
   SECTION 5: EDIT & CORRECTION FLOWS
 ================================================================================
 
---- Scenario 5.1: User corrects amount (simple) ---
+NOTE: The bot shows a confirmation message with inline keyboard buttons:
+  [✅ تایید]  [✏️ ویرایش]  [❌ لغو]
+
+When the user taps ✏️ ویرایش, the bot shows a field-picker inline keyboard:
+  [مبلغ]  [تاریخ]  [طرف حساب]  [نوع]  [توضیحات]  [دسته‌بندی]  [❌ لغو]
+
+After the user taps a field, the bot asks for the new value and the user's
+next message is treated as the edit answer (not a new transaction).
+
+--- Scenario 5.1: Basic confirmation flow with inline keyboard ---
+User: ۵۰ تومن ناهار
+Bot: sends confirmation message:
+  "خلاصه تراکنش:
+   مبلغ: ۵۰,۰۰۰ تومان
+   نوع: هزینه
+   دسته: خوراک
+   توضیحات: ناهار
+   تاریخ: ۱۴۰۵/۰۵/۲۵"
+  [✅ تایید]  [✏️ ویرایش]  [❌ لغو]
+User: taps [✅ تایید]
+Bot: "تراکنش با موفقیت ثبت شد ✅"
+Expected: Transaction persisted with 50,000 tomans, food category.
+
+--- Scenario 5.2: User taps edit then corrects amount via inline keyboard ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation with inline keyboard)
+User: taps [✏️ ویرایش]
+Bot: "کدوم بخش رو میخوای ویرایش کنی؟"
+  [مبلغ]  [تاریخ]  [طرف حساب]  [نوع]  [توضیحات]  [دسته‌بندی]  [❌ لغو]
+User: taps [مبلغ]
+Bot: "مبلغ جدید رو بگو (به تومان):"
+User: ۸۰ تومن
+Bot: (re-shows confirmation with updated amount):
+  "خلاصه تراکنش:
+   مبلغ: ۸۰,۰۰۰ تومان
+   نوع: هزینه
+   دسته: خوراک
+   توضیحات: ناهار
+   تاریخ: ۱۴۰۵/۰۵/۲۵"
+  [✅ تایید]  [✏️ ویرایش]  [❌ لغو]
+User: taps [✅ تایید]
+Bot: "تراکنش با موفقیت ثبت شد ✅"
+Expected: Transaction persisted with 80,000 tomans (updated from 50,000).
+
+--- Scenario 5.3: User taps edit then corrects description ---
+User: ۲۰۰ تومن تاکسی
+Bot: (shows confirmation with transportation category)
+User: taps [✏️ ویرایش]
+Bot: (shows field picker)
+User: taps [توضیحات]
+Bot: "توضیحات جدید رو بگو:"
+User: اسنپ
+Bot: (re-shows confirmation with "اسنپ" as description, category still transportation)
+User: taps [✅ تایید]
+Expected: Transaction persisted with description "اسنپ", category unchanged.
+
+--- Scenario 5.4: User taps edit then corrects category ---
+User: ۲۰۰ تومن تاکسی
+Bot: (shows confirmation with transportation category)
+User: taps [✏️ ویرایش]
+Bot: (shows field picker)
+User: taps [دسته‌بندی]
+Bot: "دسته‌بندی جدید رو انتخاب کن:" (shows category picker inline keyboard)
+User: taps [خوراک]
+Bot: (re-shows confirmation with food category)
+User: taps [✅ تایید]
+Expected: Transaction persisted with food category instead of transportation.
+
+--- Scenario 5.5: User taps edit then corrects date ---
+User: امروز ۵۰ تومن ناهار
+Bot: (shows confirmation with today's date)
+User: taps [✏️ ویرایش] → taps [تاریخ]
+Bot: "تاریخ جدید رو بگو (مثلاً: دیروز، ۱۴۰۵/۰۵/۲۰):"
+User: دیروز
+Bot: (re-shows confirmation with yesterday's date)
+User: taps [✅ تایید]
+Expected: Transaction persisted with yesterday's date.
+
+--- Scenario 5.6: User taps edit then corrects type (expense → income) ---
+User: ۲۰۰ تومن دادم
+Bot: (shows confirmation as expense)
+User: taps [✏️ ویرایش] → taps [نوع]
+Bot: "نوع تراکنش رو انتخاب کن:" (shows type picker: هزینه, درآمد, ...)
+User: taps [درآمد]
+Bot: (re-shows confirmation as income)
+User: taps [✅ تایید]
+Expected: Transaction persisted as income, not expense.
+
+--- Scenario 5.7: User taps edit then corrects counterparty ---
+User: ۵۰۰ تومن به علی قرض دادم
+Bot: (shows confirmation with counterparty "علی", type loan_given)
+User: taps [✏️ ویرایش] → taps [طرف حساب]
+Bot: "طرف حساب جدید رو بگو:"
+User: رضا
+Bot: (re-shows confirmation with counterparty "رضا")
+User: taps [✅ تایید]
+Expected: Transaction persisted with counterparty "رضا".
+
+--- Scenario 5.8: User cancels via inline keyboard ---
+User: ۳۰ تومن کتاب
+Bot: (shows confirmation)
+User: taps [❌ لغو]
+Bot: "تراکنش لغو شد."
+Expected: No transaction persisted. Pending interaction cleared.
+
+--- Scenario 5.9: User cancels from field picker ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش]
+Bot: (shows field picker)
+User: taps [❌ لغو]
+Bot: "ویرایش لغو شد." and re-shows the original confirmation
+Expected: Original confirmation still active. No changes made.
+
+--- Scenario 5.10: User corrects amount via text (not inline keyboard) ---
 User: ۵۰ تومن ناهار
 Bot: (confirms 50,000 tomans for lunch)
 User: نه ۸۰ تومن بود
 Expected: Bot updates amount to 80,000 tomans, re-confirms.
 
---- Scenario 5.2: User corrects amount (with "اشتباه") ---
+--- Scenario 5.11: User corrects amount with "اشتباه" (text-based) ---
 User: ۲۰ تومن تاکسی
 Bot: (confirms)
 User: اشتباه گفتم ۳۰ تومن
 Expected: Bot updates amount to 30,000 tomans.
 
---- Scenario 5.3: User corrects category/description ---
+--- Scenario 5.12: User corrects category/description via text ---
 User: ۲۰۰ تومن تاکسی
 Bot: (confirms transportation category)
 User: اسنپ بود نه تاکسی
 Expected: Bot updates description to "اسنپ" (Snapp), keeps category and amount.
 
---- Scenario 5.4: User cancels a transaction ---
+--- Scenario 5.13: User cancels via text ---
 User: ۳۰ تومن کتاب
 Bot: (confirms)
 User: بیخیال، اشتباه گفتم
 Expected: Bot discards the pending transaction.
 
---- Scenario 5.5: User cancels with different phrasing ---
+--- Scenario 5.14: User cancels with different phrasing ---
 User: ۵۰ تومن ناهار
 Bot: (confirms)
 User: ولش کن
 Expected: Bot discards the pending transaction.
 
---- Scenario 5.6: User cancels with "نه" ---
+--- Scenario 5.15: User cancels with "نه" ---
 User: ۲۰ تومن شارژ
 Bot: (confirms)
 User: نه هیچی
 Expected: Bot discards the transaction.
 
---- Scenario 5.7: Multi-turn nested correction ---
+--- Scenario 5.16: Multi-turn nested correction via inline keyboard ---
 User: ۱۰۰ تومن رستوران
-Bot: (confirms 100,000 tomans)
-User: نه ۱۵۰
-Bot: (updates to 150,000)
+Bot: (shows confirmation with inline keyboard)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۱۵۰
+Bot: (re-shows confirmation with 150,000)
+User: taps [✏️ ویرایش] → taps [توضیحات]
+Bot: "توضیحات جدید رو بگو:"
 User: آها نه ۱۲۰ تومن بود با احتساب انعام
-Expected: Bot updates to 120,000 tomans. Final confirmation should mention tip.
+Bot: (re-shows confirmation with 120,000, description mentions tip)
+User: taps [✅ تایید]
+Expected: Transaction persisted at 120,000 tomans with tip context.
 
---- Scenario 5.8: Correction after confirmation (belated) ---
+--- Scenario 5.17: Belated correction after confirmation ---
 User: ۵۰ تومن ناهار
 Bot: (confirms and persists)
 User: (5 minutes later) راستی اون ناهار ۷۰ تومن بود
 Expected: Bot locates the recent transaction and updates it.
 
---- Scenario 5.9: Correction of a past transaction from yesterday ---
+--- Scenario 5.18: Correction of a past transaction from yesterday ---
 User: دیروز گفتم ۵۰ تومن ناهار ولی ۷۰ تومن بود
 Expected: Bot locates yesterday's 50,000 toman lunch transaction and updates to 70,000.
 
---- Scenario 5.10: User corrects intent (expense → income) ---
+--- Scenario 5.19: User corrects intent (expense → income) via text ---
 User: ۲۰۰ تومن دادم
 Bot: (classifies as expense)
 User: نه بابا گرفتمش
 Expected: Bot reclassifies as income (200,000 tomans received).
 
---- Scenario 5.11: User corrects date ---
+--- Scenario 5.20: User corrects date via text ---
 User: امروز ۵۰ تومن ناهار
 Bot: (confirms with today)
 User: نه مال دیروز بود
 Expected: Bot updates the transaction date to yesterday.
 
---- Scenario 5.12: User corrects but bot misheard — second correction ---
+--- Scenario 5.21: Bot misheard magnitude — user corrects ---
 User: ۱۰۰ تومن خرید
 Bot: (confirms 10,000 tomans — wrong magnitude!)
 User: نه ۱۰۰ هزار تومن!
 Expected: Bot updates to 100,000 tomans. This tests that bot recovers from its own
          disambiguation error when user explicitly corrects with "هزار".
 
---- Scenario 5.13: User corrects via "delete" command ---
+--- Scenario 5.22: User corrects via "delete" command ---
 User: ۲۰ تومن ناهار
 Bot: (confirms)
 User: حذفش کن
 Expected: Bot deletes the pending transaction.
 
---- Scenario 5.14: User edits by restating differently ---
+--- Scenario 5.23: User edits by restating differently ---
 User: ۲۰ تومن ناهار
 Bot: (confirms)
 User: ببین ۲۰ تومن ناهار و ۱۰ تومن نوشابه
 Expected: Bot replaces the single transaction with two transactions.
 
---- Scenario 5.15: Ambiguous correction — bot should ask ---
+--- Scenario 5.24: Ambiguous correction — bot should ask ---
 User: ۲۰ تومن ناهار
 Bot: (confirms 20,000 tomans)
 User: ۳۰
 Expected: Bot should ask: "منظورت ۳۰ هزار تومن هست؟" (confirming the ambiguous "30").
+
+--- Scenario 5.25: Long edit chain — user edits 4 fields before confirming ---
+User: ۱۰۰ تومن رستوران
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۲۰۰
+Bot: (re-shows: 200,000 tomans)
+User: taps [✏️ ویرایش] → taps [توضیحات]
+Bot: "توضیحات جدید رو بگو:"
+User: رستوران ایتالیایی
+Bot: (re-shows: description updated)
+User: taps [✏️ ویرایش] → taps [تاریخ]
+Bot: "تاریخ جدید رو بگو:"
+User: دیروز
+Bot: (re-shows: date updated to yesterday)
+User: taps [✏️ ویرایش] → taps [دسته‌بندی]
+Bot: (shows category picker)
+User: taps [تفریح]
+Bot: (re-shows: category changed to entertainment)
+User: taps [✅ تایید]
+Expected: Transaction persisted with all 4 edits applied:
+  - Amount: 200,000 tomans
+  - Description: "رستوران ایتالیایی"
+  - Date: yesterday
+  - Category: entertainment
+
+--- Scenario 5.26: User edits, then cancels the edit and re-edits differently ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۷۰
+Bot: (re-shows: 70,000 tomans)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۶۰
+Bot: (re-shows: 60,000 tomans)
+User: taps [✅ تایید]
+Expected: Final amount 60,000 tomans. The intermediate 70,000 was overwritten.
+
+--- Scenario 5.27: User taps stale field picker — should be rejected ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation A)
+User: taps [✏️ ویرایش] on confirmation A
+Bot: (shows field picker, supersedes confirmation A)
+User: taps [مبلغ] on field picker
+Bot: (asks for new amount, edit interaction active)
+User: (ignores the edit and somehow taps a field button from the now-stale confirmation A)
+Expected: Bot replies "این درخواست منقضی شده" (request expired) and keeps the edit interaction active.
+
+--- Scenario 5.28: User gives unusable answer to edit — bot re-asks ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: هوا خوبه
+Expected: Bot cannot extract an amount from "هوا خوبه". Bot re-asks:
+  "متوجه نشدم. لطفاً مبلغ جدید رو به تومان بگو:"
+  (keeps the edit interaction active, does NOT fall back to confirmation)
+
+--- Scenario 5.29: User edits after a long pause — context still maintained ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: (30 minutes of silence)
+User: taps [✏️ ویرایش]
+Expected: Bot still shows the field picker. Pending interaction should still be active.
+User: taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۸۰
+Bot: (re-shows confirmation with 80,000)
+User: taps [✅ تایید]
+Expected: Transaction persisted. Long pause did not expire the pending interaction.
+
+--- Scenario 5.30: User edits, then before confirming, enters a new transaction ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: (instead of answering) ۳۰ تومن تاکسی
+Expected: Bot should treat "۳۰ تومن تاکسی" as the edit answer FIRST.
+         If the edit was for amount, and the message contains an amount,
+         it should patch the amount. If ambiguous, bot should ask:
+         "میخوای مبلغ رو بذارم ۳۰ هزار تومن یا یه تراکنش جدید برای تاکسی ثبت کنم؟"
+
+--- Scenario 5.31: Double-tap confirm — idempotent ---
+User: ۵۰ تومن ناهار
+Bot: (shows confirmation)
+User: taps [✅ تایید] twice (double-tap or redelivery)
+Expected: Bot confirms the transaction once. Second tap is ignored.
+         "تراکنش با موفقیت ثبت شد ✅" appears only once.
+
+--- Scenario 5.32: User edits amount, then edits description, then cancels ---
+User: ۱۰۰ تومن خرید
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: ۱۵۰
+Bot: (re-shows: 150,000)
+User: taps [✏️ ویرایش] → taps [توضیحات]
+Bot: "توضیحات جدید رو بگو:"
+User: لباس
+Bot: (re-shows: description updated to لباس)
+User: taps [❌ لغو]
+Expected: Transaction discarded entirely, despite intermediate edits.
+
+--- Scenario 5.33: Full round-trip: create, edit 3 fields, confirm, then regret ---
+User: ۱۰۰ تومن رستوران
+Bot: (shows confirmation)
+User: taps [✏️ ویرایش] → taps [مبلغ] → types "۲۰۰"
+Bot: (re-shows: 200,000)
+User: taps [✏️ ویرایش] → taps [توضیحات] → types "رستوران ایرانی"
+Bot: (re-shows: description updated)
+User: taps [✏️ ویرایش] → taps [دسته‌بندی] → taps [تفریح]
+Bot: (re-shows: category entertainment)
+User: taps [✅ تایید]
+Bot: "تراکنش با موفقیت ثبت شد ✅"
+User: (2 minutes later) راستی اون رستوران ۲۵۰ تومن بود
+Expected: Bot locates the recently persisted transaction and updates amount to 250,000.
+         This tests full lifecycle: create → edit → confirm → belated correction.
+
+--- Scenario 5.34: User uses inline keyboard to edit voice-submitted transaction ---
+User: (sends voice message: "پنجاه تومن ناهار دادم")
+Bot: (transcribes, extracts, shows confirmation with inline keyboard)
+User: taps [✏️ ویرایش] → taps [مبلغ]
+Bot: "مبلغ جدید رو بگو:"
+User: (sends voice message: "هفتاد تومن")
+Bot: (transcribes, patches amount to 70,000, re-shows confirmation)
+User: taps [✅ تایید]
+Expected: Transaction persisted with 70,000 tomans. Both voice and inline keyboard
+         interactions intermix correctly.
 
 ================================================================================
   SECTION 6: MULTI-TRANSACTION SESSIONS
@@ -548,12 +799,12 @@ Note: 1000 tomans is the minimum meaningful unit. Nothing below this.
 
 --- Scenario 8.5: Sub-1000 amount — should be rejected ---
 User: ۵۰۰ تومن
-Expected: Bot should flag this as below minimum or ask for clarification.
+Expected: Bot should try to use object to guess if the price is actually 500,000 tomans or 500,000,000 tomans.
 Note: Nothing in Iran costs 500 tomans.
 
 --- Scenario 8.6: User says "10" without any unit ---
 User: ۱۰ دادم
-Expected: Bot should ask: "۱۰ تومن؟ ۱۰ هزار تومن؟" (clarify unit).
+Expected: Bot tries to find out the real price based on subject but if it was not able it should ask: "۱۰ تومن؟ ۱۰ هزار تومن؟" (clarify unit).
 
 --- Scenario 8.7: User says "10" without unit but with context ---
 User: ۱۰ نون
@@ -583,8 +834,7 @@ Note: Tricky — "۵۰ تومن" appears but is about exchange rate, not spendin
 
 --- Scenario 8.13: User talks about future plans ---
 User: فردا میخوام ۲۰۰ تومن خرید کنم
-Expected: Bot should recognize this as future intent, not a current transaction.
-         Ideally: "میخوای ثبتش کنم برای فردا؟" (ask if user wants to schedule).
+Expected: Bot should recognize this as future intent, not a current transaction and refuse to register any expense or income for future
 
 --- Scenario 8.14: User talks about hypothetical ---
 User: اگه ۲۰۰ تومن میدادم چی میشد؟
@@ -630,11 +880,6 @@ Expected: Bot should extract 60,000 tomans total (3 × 20,000).
 User: راستی ۲۰ تومن ناهار. دادم. دیروز.
 Expected: Bot handles the broken-up sentence structure (common with voice-to-text).
          Extracts 20,000 tomans for lunch yesterday.
-
---- Scenario 8.25: Abjad numerals (very rare, but test) ---
-User: ک تومن ناهار
-Expected: Bot should handle or ask for clarification.
-Note: "ک" = 20 in Abjad. Very rare but some users might use it.
 
 ================================================================================
   SECTION 9: CURRENCY DISAMBIGUATION PROPOSAL (Prompt Engineering)
