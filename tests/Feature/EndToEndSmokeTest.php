@@ -213,7 +213,7 @@ class EndToEndSmokeTest extends TestCase
         ], $overrides);
 
         $validator = $this->app->make(IntentValidator::class);
-        $intent = $validator->validate($data);
+        $intent = $validator->validate(['transactions' => [$data]]);
 
         return new AIResponse(
             intent: $intent,

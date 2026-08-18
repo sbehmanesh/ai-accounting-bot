@@ -5,6 +5,7 @@ namespace App\Domain\AI;
 use App\Domain\AI\Contracts\Validator;
 use App\DTOs\Counterparty;
 use App\DTOs\TransactionIntent;
+use App\DTOs\TransactionIntentCollection;
 use App\Enums\TransactionType;
 use App\Models\Category;
 use Carbon\Carbon;
@@ -28,7 +29,30 @@ class IntentValidator implements Validator
      *
      * @throws IntentExtractionException
      */
-    public function validate(array $data): TransactionIntent
+    public function validate(array $data): TransactionIntentCollection
+    {
+        $rawTransactions = $data['transactions'] ?? null;
+        if (! is_array($rawTransactions)) {
+            throw new IntentExtractionException('errors.ai_malformed', IntentExtractionException::KIND_SCHEMA, 'missing transactions array');
+        }
+
+        $intents = array_map(
+            fn (array $element): TransactionIntent => $this->validateElement($element),
+            $rawTransactions,
+        );
+
+        return new TransactionIntentCollection($intents);
+    }
+
+    /**
+     * Validate a single element of the transactions array, reusing the existing
+     * per-field helper methods.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws IntentExtractionException
+     */
+    protected function validateElement(array $data): TransactionIntent
     {
         $intent = $this->stringOrNull($data['intent'] ?? null);
         if ($intent === null) {

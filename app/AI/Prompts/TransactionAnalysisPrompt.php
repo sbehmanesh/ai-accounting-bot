@@ -100,6 +100,39 @@ CATEGORIES
 - برای قرض‌ها، پس‌دادن‌ها و انتقال‌ها دسته نداریم → null.
 - اگر دسته‌ای مطابقت ندارد یا مطمئن نیستی → null. دسته از بیرون این فهرست نساز.
 
+---
+
+[تشخیص چند تراکنش در یک پیام]
+
+
+
+اگر پیام کاربر شامل چند تراکنش مستقل باشد (هر کدام یک جفت مبلغ + شیء مستقل)، هر کدام را یک عنصر جداگانه در آرایهٔ `transactions` قرار بده. نشانه‌های جداکننده:
+
+- «،» (ویرگول فارسی) بین دو جفت مبلغ + شیء مستقل → جداکننده است.
+
+- «و» بین دو جفت مبلغ + شیء مستقل → جداکننده است.
+
+- «با» که یک قید/همراه را به یک شیء واحد می‌چسباند → جداکننده نیست (یک تراکنش).
+
+
+
+برای هر عنصر در آرایهٔ `transactions`، تمام فیلدها را مستقل پر کن. `requires_confirmation` و `missing_information` برای هر عنصر جداست: اگر یک عنصر مبهم است و عنصر دیگر واضح، عنصر واضح را عادی ثبت کن و فقط عنصر مبهم را با `requires_confirmation=true` علامت بزن.
+
+
+
+مثال‌های چند تراکنشی:
+
+- «۲۰ تومن ناهار و ۱۰ تومن نوشابه» → ۲ عنصر: یکی با مبلغ ۲۰۰۰۰ برای ناهار، دیگری با مبلغ ۱۰۰۰۰ برای نوشابه.
+
+- «۲۰ تومن ناهار با نوشابه» → ۱ عنصر: مبلغ ۲۰۰۰۰ برای ناهار (با نوشابه). «با» جدا نمی‌کند.
+
+- «امروز ۲۰ تومن صبحانه، ۵۰ تومن ناهار و ۳۰ تومن شام دادم» → ۳ عنصر: ۲۰۰۰۰ برای صبحانه، ۵۰۰۰۰ برای ناهار، ۳۰۰۰۰ برای شام.
+
+
+
+---
+
+
 مثال‌ها:
 - «امروز ۳۰۰ هزار تومن برای تاکسی دادم» → expense، amount=300000، transaction_date=امروز، category=دسته حمل‌ونقل از فهرست.
 - «۵۰۰ هزار تومن به علی قرض دادم، گفت هفته بعد پس میده» → loan_given، counterparty.name=علی، due_date=هفته بعد، category=null.
@@ -273,34 +306,45 @@ PROMPT;
             'schema' => [
                 'type' => 'object',
                 'properties' => [
-                    'intent' => ['type' => 'string'],
-                    'transaction_type' => ['type' => 'string', 'enum' => $types],
-                    'amount' => ['type' => ['integer', 'null'], 'minimum' => 0],
-                    'currency' => ['type' => 'string'],
-                    'counterparty' => [
-                        'type' => ['object', 'null'],
-                        'properties' => [
-                            'name' => ['type' => 'string'],
-                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
-                            'inferred' => ['type' => 'boolean'],
+                    'transactions' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'intent' => ['type' => 'string'],
+                                'transaction_type' => ['type' => 'string', 'enum' => $types],
+                                'amount' => ['type' => ['integer', 'null'], 'minimum' => 0],
+                                'currency' => ['type' => 'string'],
+                                'counterparty' => [
+                                    'type' => ['object', 'null'],
+                                    'properties' => [
+                                        'name' => ['type' => 'string'],
+                                        'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                                        'inferred' => ['type' => 'boolean'],
+                                    ],
+                                ],
+                                'transaction_date' => ['type' => ['string', 'null']],
+                                'due_date' => ['type' => ['string', 'null']],
+                                'description' => ['type' => ['string', 'null']],
+                                'category' => ['type' => ['string', 'null']],
+                                'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                                'requires_confirmation' => ['type' => 'boolean'],
+                                'missing_information' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                'evidence' => [
+                                    'type' => 'object',
+                                    'description' => 'field => observed | inferred | uncertain',
+                                ],
+                            ],
+                            'required' => [
+                                'intent', 'transaction_type', 'amount', 'currency', 'counterparty',
+                                'transaction_date', 'due_date', 'description', 'confidence',
+                                'requires_confirmation', 'missing_information',
+                            ],
                         ],
-                    ],
-                    'transaction_date' => ['type' => ['string', 'null']],
-                    'due_date' => ['type' => ['string', 'null']],
-                    'description' => ['type' => ['string', 'null']],
-                    'category' => ['type' => ['string', 'null']],
-                    'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
-                    'requires_confirmation' => ['type' => 'boolean'],
-                    'missing_information' => ['type' => 'array', 'items' => ['type' => 'string']],
-                    'evidence' => [
-                        'type' => 'object',
-                        'description' => 'field => observed | inferred | uncertain',
                     ],
                 ],
                 'required' => [
-                    'intent', 'transaction_type', 'amount', 'currency', 'counterparty',
-                    'transaction_date', 'due_date', 'description', 'confidence',
-                    'requires_confirmation', 'missing_information',
+                    'transactions',
                 ],
             ],
         ];
@@ -329,39 +373,51 @@ PROMPT;
             'schema' => [
                 'type' => 'object',
                 'properties' => [
-                    'intent' => ['type' => 'string'],
-                    'transaction_type' => ['type' => 'string', 'enum' => $types],
-                    'amount' => ['type' => 'integer', 'minimum' => 0],
-                    'currency' => ['type' => 'string'],
-                    'counterparty' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'name' => ['type' => 'string'],
-                            'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
-                            'inferred' => ['type' => 'boolean'],
-                        ],
-                        'required' => ['name', 'confidence', 'inferred'],
-                        'additionalProperties' => false,
-                    ],
-                    'transaction_date' => ['type' => 'string'],
-                    'due_date' => ['type' => 'string'],
-                    'description' => ['type' => 'string'],
-                    'category' => ['type' => 'string'],
-                    'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
-                    'requires_confirmation' => ['type' => 'boolean'],
-                    'missing_information' => ['type' => 'array', 'items' => ['type' => 'string']],
-                    'evidence' => [
-                        'type' => 'object',
-                        'additionalProperties' => [
-                            'type' => 'string',
-                            'enum' => ['observed', 'inferred', 'uncertain'],
+                    'transactions' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'intent' => ['type' => 'string'],
+                                'transaction_type' => ['type' => 'string', 'enum' => $types],
+                                'amount' => ['type' => 'integer', 'minimum' => 0],
+                                'currency' => ['type' => 'string'],
+                                'counterparty' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'name' => ['type' => 'string'],
+                                        'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                                        'inferred' => ['type' => 'boolean'],
+                                    ],
+                                    'required' => ['name', 'confidence', 'inferred'],
+                                    'additionalProperties' => false,
+                                ],
+                                'transaction_date' => ['type' => 'string'],
+                                'due_date' => ['type' => 'string'],
+                                'description' => ['type' => 'string'],
+                                'category' => ['type' => 'string'],
+                                'confidence' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1],
+                                'requires_confirmation' => ['type' => 'boolean'],
+                                'missing_information' => ['type' => 'array', 'items' => ['type' => 'string']],
+                                'evidence' => [
+                                    'type' => 'object',
+                                    'additionalProperties' => [
+                                        'type' => 'string',
+                                        'enum' => ['observed', 'inferred', 'uncertain'],
+                                    ],
+                                ],
+                            ],
+                            'required' => [
+                                'intent', 'transaction_type', 'amount', 'currency', 'counterparty',
+                                'transaction_date', 'due_date', 'description', 'confidence',
+                                'requires_confirmation', 'missing_information', 'evidence',
+                            ],
+                            'additionalProperties' => false,
                         ],
                     ],
                 ],
                 'required' => [
-                    'intent', 'transaction_type', 'amount', 'currency', 'counterparty',
-                    'transaction_date', 'due_date', 'description', 'confidence',
-                    'requires_confirmation', 'missing_information', 'evidence',
+                    'transactions',
                 ],
                 'additionalProperties' => false,
             ],

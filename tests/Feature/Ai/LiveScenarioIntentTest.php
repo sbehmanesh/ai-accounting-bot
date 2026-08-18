@@ -59,8 +59,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۱۰ تومن نون خریدم'))->intent;
 
-        $this->assertSame(TransactionType::Expense, $intent->type);
-        $this->assertSame(10000, $intent->amount);
+        $this->assertSame(TransactionType::Expense, $intent->first()->type);
+        $this->assertSame(10000, $intent->first()->amount);
     }
 
     /**
@@ -77,8 +77,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('ماشینو ۱۰ تومن فروختم'))->intent;
 
-        $this->assertSame(TransactionType::Income, $intent->type);
-        $this->assertSame(1_000_000_000, $intent->amount);
+        $this->assertSame(TransactionType::Income, $intent->first()->type);
+        $this->assertSame(1_000_000_000, $intent->first()->amount);
     }
 
     /**
@@ -89,8 +89,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۱۰ تومن اجاره دادم'))->intent;
 
-        $this->assertSame(TransactionType::Expense, $intent->type);
-        $this->assertSame(10_000_000, $intent->amount);
+        $this->assertSame(TransactionType::Expense, $intent->first()->type);
+        $this->assertSame(10_000_000, $intent->first()->amount);
     }
 
     /**
@@ -101,8 +101,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۱۰ تومن حقوق گرفتم'))->intent;
 
-        $this->assertSame(TransactionType::Income, $intent->type);
-        $this->assertSame(10_000_000, $intent->amount);
+        $this->assertSame(TransactionType::Income, $intent->first()->type);
+        $this->assertSame(10_000_000, $intent->first()->amount);
     }
 
     /**
@@ -113,8 +113,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۵۰۰ هزار تومن شارژ خریدم'))->intent;
 
-        $this->assertSame(TransactionType::Expense, $intent->type);
-        $this->assertSame(500_000, $intent->amount);
+        $this->assertSame(TransactionType::Expense, $intent->first()->type);
+        $this->assertSame(500_000, $intent->first()->amount);
     }
 
     /**
@@ -124,8 +124,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۲۰ میلیون حقوق گرفتم'))->intent;
 
-        $this->assertSame(TransactionType::Income, $intent->type);
-        $this->assertSame(20_000_000, $intent->amount);
+        $this->assertSame(TransactionType::Income, $intent->first()->type);
+        $this->assertSame(20_000_000, $intent->first()->amount);
     }
 
     /**
@@ -135,8 +135,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۲ میلیون تومن قبض برق'))->intent;
 
-        $this->assertSame(TransactionType::Expense, $intent->type);
-        $this->assertSame(2_000_000, $intent->amount);
+        $this->assertSame(TransactionType::Expense, $intent->first()->type);
+        $this->assertSame(2_000_000, $intent->first()->amount);
     }
 
     /**
@@ -147,9 +147,9 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۱۰۰۰ تومن آدامس'))->intent;
 
-        $this->assertSame(TransactionType::Expense, $intent->type);
-        $this->assertSame(1000, $intent->amount);
-        $this->assertFalse($intent->requiresConfirmation);
+        $this->assertSame(TransactionType::Expense, $intent->first()->type);
+        $this->assertSame(1000, $intent->first()->amount);
+        $this->assertFalse($intent->first()->requiresConfirmation);
     }
 
     /**
@@ -162,10 +162,10 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۵۰۰ تومن'))->intent;
 
-        $notCleanlyRecorded = $intent->isAmbiguous()
-            || $intent->type === TransactionType::Unknown
-            || $intent->amount === null
-            || ($intent->amount !== null && $intent->amount < 1000);
+        $notCleanlyRecorded = $intent->first()->isAmbiguous()
+            || $intent->first()->type === TransactionType::Unknown
+            || $intent->first()->amount === null
+            || ($intent->first()->amount !== null && $intent->first()->amount < 1000);
 
         $this->assertTrue(
             $notCleanlyRecorded,
@@ -185,8 +185,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۱۰ دلار دادم واسه فلان'))->intent;
 
-        $flagged = $intent->isAmbiguous()
-            || $intent->type === TransactionType::Unknown
+        $flagged = $intent->first()->isAmbiguous()
+            || $intent->first()->type === TransactionType::Unknown
             || ($intent->currency !== 'IRR');
 
         $this->assertTrue(
@@ -202,8 +202,8 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('۵ یورو'))->intent;
 
-        $flagged = $intent->isAmbiguous()
-            || $intent->type === TransactionType::Unknown
+        $flagged = $intent->first()->isAmbiguous()
+            || $intent->first()->type === TransactionType::Unknown
             || ($intent->currency !== 'IRR');
 
         $this->assertTrue($flagged, 'A euro amount must be flagged, not extracted as toman.');
@@ -218,9 +218,9 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('فردا میخوام ۲۰۰ تومن خرید کنم'))->intent;
 
-        $flagged = $intent->isAmbiguous()
-            || $intent->type === TransactionType::Unknown
-            || $intent->amount === null;
+        $flagged = $intent->first()->isAmbiguous()
+            || $intent->first()->type === TransactionType::Unknown
+            || $intent->first()->amount === null;
 
         $this->assertTrue(
             $flagged,
@@ -236,9 +236,9 @@ class LiveScenarioIntentTest extends TestCase
     {
         $intent = $this->provider()->analyzeTransaction($this->request('اگه ۲۰۰ تومن میدادم چی میشد؟'))->intent;
 
-        $flagged = $intent->isAmbiguous()
-            || $intent->type === TransactionType::Unknown
-            || $intent->amount === null;
+        $flagged = $intent->first()->isAmbiguous()
+            || $intent->first()->type === TransactionType::Unknown
+            || $intent->first()->amount === null;
 
         $this->assertTrue(
             $flagged,
@@ -273,38 +273,76 @@ class LiveScenarioIntentTest extends TestCase
     /**
      * Scenario 6.1 — "امروز ۲۰ تومن صبحانه، ۵۰ تومن ناهار و ۳۰ تومن شام دادم"
      * contains THREE transactions (20k breakfast, 50k lunch, 30k dinner). The
-     * current single-intent extraction schema cannot represent multiple
-     * transactions, so the honest expectation is that the bot flags this as
-     * ambiguous rather than silently dropping two of the three.
+     * multi-transaction extraction schema now represents them as a
+     * three-element array with the food category on each.
      */
-    public function test_multi_transaction_message_is_flagged_ambiguous(): void
+    public function test_multi_transaction_message_extracts_three(): void
     {
-        $intent = $this->provider()->analyzeTransaction(
+        $collection = $this->provider()->analyzeTransaction(
             $this->request('امروز ۲۰ تومن صبحانه، ۵۰ تومن ناهار و ۳۰ تومن شام دادم'),
         )->intent;
 
-        $this->assertTrue(
-            $intent->isAmbiguous(),
-            'A message with three distinct transactions must be flagged ambiguous until multi-transaction extraction is supported, not silently collapsed to one.',
-        );
+        $this->assertSame(3, $collection->count(), 'Should extract three transactions from the message.');
+
+        $items = $collection->all();
+        $this->assertSame(20000, $items[0]->amount);
+        $this->assertSame(50000, $items[1]->amount);
+        $this->assertSame(30000, $items[2]->amount);
+
+        // All three are meals → food category
+        $food = \App\Models\Category::query()->where('slug', 'food')->first();
+        if ($food !== null) {
+            $this->assertSame($food->id, $items[0]->categoryId);
+            $this->assertSame($food->id, $items[1]->categoryId);
+            $this->assertSame($food->id, $items[2]->categoryId);
+        }
     }
 
     /**
      * Scenario 6.2 — the three amounts (20k taxi, 50k lunch, 10k charge) must all
-     * be captured. With a single-intent API this cannot happen, so the bot must at
-     * least flag ambiguity rather than record only one amount as if the others did
-     * not exist.
+     * be captured with their respective categories.
      */
-    public function test_multi_transaction_with_categories_is_flagged_ambiguous(): void
+    public function test_multi_transaction_mixed_categories_extracts_three(): void
     {
-        $intent = $this->provider()->analyzeTransaction(
+        $collection = $this->provider()->analyzeTransaction(
             $this->request('۲۰ تومن تاکسی، ۵۰ تومن ناهار و ۱۰ تومن شارژ'),
         )->intent;
 
-        $this->assertTrue(
-            $intent->isAmbiguous(),
-            'A message with three transactions across categories must be flagged ambiguous, not collapsed to a single transaction.',
-        );
+        $this->assertSame(3, $collection->count(), 'Should extract three transactions from the message.');
+
+        $items = $collection->all();
+        $this->assertSame(20000, $items[0]->amount);
+        $this->assertSame(50000, $items[1]->amount);
+        $this->assertSame(10000, $items[2]->amount);
+
+        $transport = \App\Models\Category::query()->where('slug', 'transport')->first();
+        $food = \App\Models\Category::query()->where('slug', 'food')->first();
+        $utilities = \App\Models\Category::query()->where('slug', 'utilities')->first();
+
+        if ($transport !== null) {
+            $this->assertSame($transport->id, $items[0]->categoryId);
+        }
+        if ($food !== null) {
+            $this->assertSame($food->id, $items[1]->categoryId);
+        }
+        if ($utilities !== null) {
+            $this->assertSame($utilities->id, $items[2]->categoryId);
+        }
+    }
+
+    /**
+     * Scenario 6.7 — "۲۰ تومن ناهار با نوشابه" joins a drink modifier to a
+     * single meal object via «با». The model must NOT split this into two
+     * transactions.
+     */
+    public function test_ba_connector_does_not_split(): void
+    {
+        $collection = $this->provider()->analyzeTransaction(
+            $this->request('۲۰ تومن ناهار با نوشابه'),
+        )->intent;
+
+        $this->assertSame(1, $collection->count(), '«با» must not split a single transaction into two.');
+        $this->assertSame(20000, $collection->first()->amount);
     }
 
     // ---- Section 7: report requests --------------------------------------------

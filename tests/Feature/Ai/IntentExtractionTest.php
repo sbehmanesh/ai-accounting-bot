@@ -55,10 +55,10 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('امروز ۳۰۰ هزار تومن برای تاکسی دادم'));
 
-        $this->assertSame(TransactionType::Expense, $response->intent->type);
-        $this->assertSame(300000, $response->intent->amount);
-        $this->assertSame('2026-08-11', $response->intent->transactionDate->toDateString());
-        $this->assertFalse($response->intent->requiresConfirmation);
+        $this->assertSame(TransactionType::Expense, $response->intent->first()->type);
+        $this->assertSame(300000, $response->intent->first()->amount);
+        $this->assertSame('2026-08-11', $response->intent->first()->transactionDate->toDateString());
+        $this->assertFalse($response->intent->first()->requiresConfirmation);
         $this->assertSame(15, $response->totalTokens);
         $this->assertNotEmpty($response->rawContent);
     }
@@ -74,10 +74,10 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('۵۰۰ هزار تومن به علی قرض دادم، گفت هفته بعد پس میده'));
 
-        $this->assertSame(TransactionType::LoanGiven, $response->intent->type);
-        $this->assertSame('علی', $response->intent->counterparty->name);
-        $this->assertSame('2026-08-18', $response->intent->dueDate->toDateString());
-        $this->assertTrue($response->intent->type->affectsCounterpartyBalance());
+        $this->assertSame(TransactionType::LoanGiven, $response->intent->first()->type);
+        $this->assertSame('علی', $response->intent->first()->counterparty->name);
+        $this->assertSame('2026-08-18', $response->intent->first()->dueDate->toDateString());
+        $this->assertTrue($response->intent->first()->type->affectsCounterpartyBalance());
     }
 
     public function test_extracts_expense_without_counterparty_as_null(): void
@@ -99,10 +99,10 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('خرید گوشت'));
 
-        $this->assertSame(TransactionType::Expense, $response->intent->type);
-        $this->assertSame(10000, $response->intent->amount);
-        $this->assertNull($response->intent->counterparty);
-        $this->assertFalse($response->intent->requiresConfirmation);
+        $this->assertSame(TransactionType::Expense, $response->intent->first()->type);
+        $this->assertSame(10000, $response->intent->first()->amount);
+        $this->assertNull($response->intent->first()->counterparty);
+        $this->assertFalse($response->intent->first()->requiresConfirmation);
     }
 
     public function test_understands_colloquial_persian(): void
@@ -115,8 +115,8 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('یه میلیون به رضا قرض دادم'));
 
-        $this->assertSame(1000000, $response->intent->amount);
-        $this->assertSame('رضا', $response->intent->counterparty->name);
+        $this->assertSame(1000000, $response->intent->first()->amount);
+        $this->assertSame('رضا', $response->intent->first()->counterparty->name);
     }
 
     public function test_malformed_content_is_rejected_not_persisted(): void
@@ -163,9 +163,9 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('به علی پول دادم'));
 
-        $this->assertTrue($response->intent->isAmbiguous());
-        $this->assertTrue($response->intent->requiresConfirmation);
-        $this->assertContains('transaction_type', $response->intent->missingInformation);
+        $this->assertTrue($response->intent->first()->isAmbiguous());
+        $this->assertTrue($response->intent->first()->requiresConfirmation);
+        $this->assertContains('transaction_type', $response->intent->first()->missingInformation);
     }
 
     public function test_rate_limit_exhausts_retries_then_surfaces_friendly_error(): void
@@ -218,7 +218,7 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('خرج'));
 
-        $this->assertSame(TransactionType::Expense, $response->intent->type);
+        $this->assertSame(TransactionType::Expense, $response->intent->first()->type);
         $this->assertSame(2, $calls);
     }
 
@@ -259,9 +259,9 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('۵۰ هزار تومن برای تاکسی دادم'));
 
-        $this->assertSame(TransactionType::Expense, $response->intent->type);
-        $this->assertSame(50000, $response->intent->amount);
-        $this->assertSame($transport->id, $response->intent->categoryId);
+        $this->assertSame(TransactionType::Expense, $response->intent->first()->type);
+        $this->assertSame(50000, $response->intent->first()->amount);
+        $this->assertSame($transport->id, $response->intent->first()->categoryId);
     }
 
     /**
@@ -283,9 +283,9 @@ class IntentExtractionTest extends TestCase
 
         $response = $provider->analyzeTransaction($this->request('۱۲۰ هزار تومن لپ‌تاپ خریدم'));
 
-        $this->assertSame(TransactionType::Expense, $response->intent->type);
-        $this->assertNull($response->intent->categoryId);
-        $this->assertFalse($response->intent->requiresConfirmation);
+        $this->assertSame(TransactionType::Expense, $response->intent->first()->type);
+        $this->assertNull($response->intent->first()->categoryId);
+        $this->assertFalse($response->intent->first()->requiresConfirmation);
     }
 
     // ---- helpers ----------------------------------------------------------------
@@ -356,7 +356,9 @@ class IntentExtractionTest extends TestCase
             'evidence' => ['amount' => 'observed'],
         ];
 
-        return (string) json_encode(array_merge($base, $overrides));
+        return (string) json_encode([
+            'transactions' => [array_merge($base, $overrides)],
+        ]);
     }
 }
 

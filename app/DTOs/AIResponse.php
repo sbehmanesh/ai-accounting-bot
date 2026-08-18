@@ -12,7 +12,7 @@ namespace App\DTOs;
  * observability recording happens outside, in Laravel code.
  *
  * Every pipeline stage flows through this envelope: `intent` holds the stage's
- * typed DTO — {@see TransactionIntent} for analyzeTransaction,
+ * typed DTO — {@see TransactionIntentCollection} for analyzeTransaction,
  * {@see DispatchResult} for classifyDispatch, {@see ReportRequest} for
  * extractReport. The caller knows which stage it invoked, so narrowing is
  * static, not dynamic.
@@ -24,7 +24,7 @@ final class AIResponse
      *                                                         config('ai.store_raw_response') is true. Null otherwise.
      */
     public function __construct(
-        public readonly TransactionIntent|DispatchResult|ReportRequest|null $intent,
+        public readonly TransactionIntentCollection|DispatchResult|ReportRequest|null $intent,
         public readonly string $rawContent,
         public readonly string $model,
         public readonly int $promptTokens = 0,

@@ -82,14 +82,23 @@ final class TransactionIntent
     /**
      * Reconstruct a validated intent from a stored partial_intent payload.
      *
-     * The stored array is re-run through {@see IntentValidator} so the same
-     * authoritative gate that vetted the live model output vets the persisted
-     * copy before any business logic (e.g. confirmation) consumes it.
+     * The stored array may be either the flat per-element format (from legacy
+     * single-intent storage or edit merge) or the collection-wrapped format
+     * (with a `transactions` key). It is re-run through {@see IntentValidator}
+     * so the same authoritative gate that vetted the live model output vets
+     * the persisted copy before any business logic consumes it. The caller
+     * receives the single validated element from the returned collection.
      *
      * @param  array<string, mixed>  $data
      */
     public static function fromValidatedArray(array $data, IntentValidator $validator): self
     {
-        return $validator->validate($data);
+        // If the payload already has a `transactions` key, pass it through.
+        // Otherwise, wrap the flat per-element shape for the validator.
+        if (array_key_exists('transactions', $data)) {
+            return $validator->validate($data)->first();
+        }
+
+        return $validator->validate(['transactions' => [$data]])->first();
     }
 }

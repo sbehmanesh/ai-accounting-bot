@@ -16,6 +16,7 @@ use App\DTOs\AIResponse;
 use App\DTOs\DispatchResult;
 use App\DTOs\ReportRequest;
 use App\DTOs\TransactionIntent;
+use App\DTOs\TransactionIntentCollection;
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
 use App\Enums\ReportKind;
@@ -402,14 +403,8 @@ class HandleIncomingMessage
         $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
         $this->pendingManager->markResolved($pending);
 
-        $intent = $response->intent;
-        if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
-            $this->askClarification($platform, $user, $message->chatId, $intent);
-
-            return;
-        }
-
-        $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+        $collection = $response->intent;
+        $this->routeCollection($platform, $user, $message->chatId, $collection);
     }
 
     /**
@@ -443,7 +438,7 @@ class HandleIncomingMessage
 
         $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
 
-        $merged = $this->mergeField($reference, $response->intent, $field);
+        $merged = $this->mergeField($reference, $response->intent->first(), $field);
         if ($merged === null) {
             // Nothing usable for the target field: keep waiting for it.
             $question = __('messages.edit.ask_'.$field);
@@ -547,14 +542,8 @@ class HandleIncomingMessage
 
         $this->recordAiRequest->record($response, $requestType, success: true, user: $user);
 
-        $intent = $response->intent;
-        if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
-            $this->askClarification($platform, $user, $message->chatId, $intent);
-
-            return;
-        }
-
-        $this->presentConfirmation($platform, $user, $message->chatId, $intent);
+        $collection = $response->intent;
+        $this->routeCollection($platform, $user, $message->chatId, $collection);
     }
 
     /**
@@ -698,6 +687,29 @@ class HandleIncomingMessage
         ]);
 
         $this->reply($platform, $user, $chatId, $summary, $keyboard);
+    }
+
+    /**
+     * Route a collection of transaction intents: present each independently.
+     *
+     * A single-element collection behaves identically to the legacy single-intent
+     * path (one confirm/persist). A multi-element collection loops and presents
+     * each element in sequence.
+     */
+    protected function routeCollection(
+        MessagingPlatform $platform,
+        User $user,
+        string $chatId,
+        TransactionIntentCollection $collection,
+    ): void {
+        foreach ($collection->all() as $intent) {
+            if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
+                $this->askClarification($platform, $user, $chatId, $intent);
+                continue;
+            }
+
+            $this->presentConfirmation($platform, $user, $chatId, $intent);
+        }
     }
 
     // ---- helpers ---------------------------------------------------------------
