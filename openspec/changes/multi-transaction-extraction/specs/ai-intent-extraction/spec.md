@@ -42,3 +42,37 @@ The Persian transaction-analysis prompt SHALL instruct the model to split a mess
 #### Scenario: Gemini variant carries the same rule
 - **WHEN** the Gemini prompt variant is rendered (the configured schema provider is `gemini`)
 - **THEN** it contains the same multi-transaction split rule and worked examples as the OpenAI variant, in addition to its null-default note
+
+## ADDED Requirements (batch confirmation UX)
+
+### Requirement: Batch confirmation — multiple active confirmations
+When a single user message yields N transactions, the system SHALL create N
+pending confirmation interactions that are all active simultaneously. The user
+SHALL be able to confirm, cancel, or edit each one independently. Confirming or
+cancelling one SHALL NOT affect the other N−1 confirmations.
+
+#### Scenario: Three confirmations from one message all stay active
+- **WHEN** the user sends "۲۰ تومن ناهار و ۱۰ تومن نوشابه" and the model extracts 2 transactions
+- **THEN** the bot sends 2 confirmation messages, each with its own confirm/cancel/edit inline buttons
+- **AND** clicking confirm on the first one succeeds (not "expired")
+- **AND** clicking cancel on the second one succeeds (not "expired")
+
+### Requirement: Edit conflict resolution
+When the user taps "edit" on a confirmation while an edit is already in
+progress on a different confirmation, the system SHALL detect the conflict
+and SHALL present a resolution prompt with two inline buttons:
+"باشه ویرایش همون قبلی رو ادامه می‌دم" and "ولش کن بریم برای ویرایش این یکی".
+The system SHALL NOT silently supersede the in-progress edit.
+
+#### Scenario: Edit conflict detected and resolved
+- **WHEN** the user has 2 active confirmations (A and B)
+- **AND** the user taps "edit" on A, then taps "edit" on B while A's edit is active
+- **THEN** the bot shows the conflict resolution message with two buttons
+- **AND** tapping "continue old edit" acks the callback and keeps A's edit active
+- **AND** tapping "abandon old, start new" supersedes A's edit and starts B's edit
+
+#### Scenario: No conflict when editing the same transaction
+- **WHEN** the user has 2 active confirmations (A and B)
+- **AND** the user taps "edit" on A, then taps "edit" on A again (double-tap)
+- **THEN** the system treats it as the same edit — no conflict message, no
+  duplicate edit row

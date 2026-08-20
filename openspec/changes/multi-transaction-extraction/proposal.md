@@ -68,3 +68,42 @@ tests move from “flag ambiguous” to “assert all three amounts present”.
   tests move from asserting `isAmbiguous()` to asserting all three resolved
   amounts (20,000 / 50,000 / 30,000 for 6.1; 20,000 / 50,000 / 10,000 for 6.2)
   and the relevant categories
+
+## Why (batch confirmation UX)
+
+When `routeCollection` sends N confirmations sequentially, each call to
+`createConfirmation` supersedes the previous active pending interaction.
+Only the last confirmation's token is valid — clicking confirm/cancel/edit on
+any earlier one returns "expired". The user who sent a single multi-transaction
+message (or several rapid-fire single-transaction messages that the LLM
+processes together) must be able to act on each confirmation independently.
+
+Additionally, when multiple confirmations are pending and the user taps "edit"
+on one, the system must prevent starting a second edit while one is in
+progress. The user must either finish the current edit or explicitly abandon it
+before editing a different transaction.
+
+## What Changes (batch confirmation UX)
+
+- `PendingInteractionManager` gains a `createBatch` method that creates N
+  confirmation rows without superseding siblings, and a selective `supersedeOne`
+  for cancelling a single row in a batch
+- `routeCollection` uses the batch creation path so all N confirmations stay
+  active simultaneously
+- `handleCallback` / `onEdit` / `onEditField` detect an active edit on a
+  *different* transaction and present the conflict-resolution inline keyboard
+  («شما داشتی تراکنش دیگه ای رو ویرایش می کردی ، می خوای چی کار کنی ؟»)
+  with two buttons: continue the old edit, or abandon it and start editing the
+  new one
+- `onConfirm` / `onCancel` / confirm-edit-resolution do NOT supersede sibling
+  batch rows — they only resolve the target row
+
+## Impact (batch confirmation UX)
+
+- `app/Services/Conversation/PendingInteractionManager.php` — new `createBatch`
+  and `supersedeOne`; `create` is kept for the single-element path
+- `app/Actions/HandleIncomingMessage.php` — `routeCollection` uses batch
+  creation; `handleCallback` / `onEdit` / `onEditField` add conflict detection
+- `tests/Feature/Ai/LiveScenarioIntentTest.php` — new scenarios for batch
+  confirm + edit conflict
+- `tests/scenarios/bot-conversation-scenarios.txt` — new Section 6.10–6.12

@@ -3,6 +3,7 @@
 namespace App\Services\Conversation;
 
 use App\DTOs\TransactionIntent;
+use App\DTOs\TransactionIntentCollection;
 use App\Enums\PendingInteractionStatus;
 use App\Enums\PendingInteractionType;
 use App\Models\PendingInteraction;
@@ -58,6 +59,71 @@ class PendingInteractionManager
     public function createConfirmation(User $user, TransactionIntent $intent): PendingInteraction
     {
         return $this->create($user, PendingInteractionType::Confirmation, null, $intent);
+    }
+
+    /**
+     * Create N confirmation rows in a single DB transaction WITHOUT superseding
+     * active rows. Used when routeCollection sends multiple confirmations from
+     * one multi-transaction message — all N rows must stay active simultaneously.
+     *
+     * @param  TransactionIntent[]  $intents
+     * @return PendingInteraction[]
+     */
+    public function createBatch(User $user, TransactionIntentCollection $collection): array
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $collection): array {
+            $rows = [];
+            foreach ($collection->all() as $intent) {
+                $rows[] = PendingInteraction::create([
+                    'user_id' => $user->id,
+                    'type' => PendingInteractionType::Confirmation,
+                    'status' => PendingInteractionStatus::Active,
+                    'question' => null,
+                    'partial_intent' => $intent->toArray(),
+                    'token' => Str::random(32),
+                    'pending_field' => null,
+                    'expires_at' => now()->addMinutes((int) config('messaging.pending_interaction_ttl_minutes', 30)),
+                    'resolved_at' => null,
+                ]);
+            }
+
+            return $rows;
+        });
+    }
+
+    /**
+     * Supersede a single row by token, without affecting siblings.
+     * Used by edit-conflict resolution when the user abandons an old edit
+     * in favour of a new one.
+     */
+    public function supersedeOne(string $token): void
+    {
+        PendingInteraction::query()
+            ->where('token', $token)
+            ->where('status', PendingInteractionStatus::Active->value)
+            ->update([
+                'status' => PendingInteractionStatus::Superseded->value,
+                'resolved_at' => now(),
+            ]);
+    }
+
+    /**
+     * Find the user's currently active edit row, if any.
+     * Returns null when no edit is in progress.
+     */
+    public function findActiveEdit(User $user): ?PendingInteraction
+    {
+        $this->expireStale($user);
+
+        /** @var PendingInteraction|null $pending */
+        $pending = PendingInteraction::query()
+            ->where('user_id', $user->id)
+            ->where('type', PendingInteractionType::Edit->value)
+            ->where('status', PendingInteractionStatus::Active->value)
+            ->orderByDesc('id')
+            ->first();
+
+        return $pending?->isActive() ? $pending : null;
     }
 
     /**

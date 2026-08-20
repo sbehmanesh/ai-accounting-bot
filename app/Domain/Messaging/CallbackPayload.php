@@ -9,6 +9,8 @@ namespace App\Domain\Messaging;
  *
  * Format: `<domain>|<action>|<token>[|<field>]` (pipe-delimited, URL-safe).
  * The optional 4th segment names the field to edit for ACTION_EDIT_FIELD.
+ * For ACTION_EDIT_CONFLICT_ABANDON, the 5th segment carries the old edit token
+ * to supersede.
  * Unknown or malformed payloads parse to null so the callback handler can
  * ignore them gracefully.
  */
@@ -24,26 +26,39 @@ final class CallbackPayload
 
     public const ACTION_CANCEL = 'cancel';
 
+    public const ACTION_EDIT_CONFLICT_CONTINUE = 'edit_conflict_continue';
+
+    public const ACTION_EDIT_CONFLICT_ABANDON = 'edit_conflict_abandon';
+
     public function __construct(
         public readonly string $domain,
         public readonly string $action,
         public readonly string $token,
         public readonly ?string $field = null,
+        public readonly ?string $extra = null,
     ) {}
 
     public function encode(): string
     {
         $encoded = "{$this->domain}|{$this->action}|{$this->token}";
 
-        return $this->field !== null ? "{$encoded}|{$this->field}" : $encoded;
+        if ($this->field !== null) {
+            $encoded .= "|{$this->field}";
+        }
+
+        if ($this->extra !== null) {
+            $encoded .= "|{$this->extra}";
+        }
+
+        return $encoded;
     }
 
     /**
      * Build a transaction callback payload for the given action + token.
      */
-    public static function transaction(string $action, string $token, ?string $field = null): self
+    public static function transaction(string $action, string $token, ?string $field = null, ?string $extra = null): self
     {
-        return new self(self::DOMAIN_TRANSACTION, $action, $token, $field);
+        return new self(self::DOMAIN_TRANSACTION, $action, $token, $field, $extra);
     }
 
     /**
@@ -56,17 +71,18 @@ final class CallbackPayload
         }
 
         $parts = explode('|', $data);
-        if (count($parts) < 3 || count($parts) > 4) {
+        if (count($parts) < 3 || count($parts) > 5) {
             return null;
         }
 
         [$domain, $action, $token] = $parts;
-        $field = count($parts) === 4 ? $parts[3] : null;
+        $field = isset($parts[3]) && $parts[3] !== '' ? $parts[3] : null;
+        $extra = isset($parts[4]) && $parts[4] !== '' ? $parts[4] : null;
 
-        if ($domain === '' || $action === '' || $token === '' || $field === '') {
+        if ($domain === '' || $action === '' || $token === '') {
             return null;
         }
 
-        return new self($domain, $action, $token, $field);
+        return new self($domain, $action, $token, $field, $extra);
     }
 }

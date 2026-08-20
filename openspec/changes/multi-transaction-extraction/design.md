@@ -144,3 +144,77 @@ phrases; the rule must distinguish the two connector roles or it over-splits.
 - **Model drift on splitting:** the model may over- or under-split. Mitigation:
   the worked-example block covers both the split (6.1) and no-split (6.7) cases,
   and a one-element result is always valid.
+
+## Decisions (batch confirmation UX)
+
+### 6. Batch confirmation: multiple simultaneous active rows
+
+**Decision:** `PendingInteractionManager` gains a `createBatch` method that
+creates N confirmation rows in a single transaction *without* calling
+`supersedeActive`. The existing `create` (with `supersedeActive`) is kept for
+the single-transaction path and for clarification/edit rows which are still
+mutually exclusive. A new `supersedeOne` method selectively supersedes a single
+row by token.
+
+**Why:** The current `create` → `supersedeActive` design assumes at most one
+active pending interaction per user. That's correct for the single-transaction
+path (one confirmation at a time) and for sequential edits (you can't have two
+concurrent edits). But for batch confirmations from `routeCollection`, all N
+rows must coexist. The `createBatch` path bypasses `supersedeActive` so
+sibling rows stay active.
+
+`supersedeOne` is needed for the edit-conflict flow: when the user chooses
+"abandon old edit, start new", the old edit row is superseded individually
+(not all rows).
+
+**Alternative considered:** Remove `supersedeActive` from `create` entirely and
+let any number of rows coexist. Rejected — that would allow a user to have two
+active clarification questions at once, which is confusing. The
+mutual-exclusion rule is correct for the single-intent path; only batch
+confirmations need the exception.
+
+### 7. Edit conflict: one active edit at a time
+
+**Decision:** When the user taps "edit" on a confirmation while another
+confirmation's edit is already active, the system detects the conflict (active
+`PendingInteractionType::Edit` with a different token) and presents a
+resolution keyboard:
+
+- «باشه ویرایش همون قبلی رو ادامه می‌دم» — acks the callback, user stays in
+  the old edit
+- «ولش کن بریم برای ویرایش این یکی» — supersedes the old edit, starts the
+  new edit
+
+The resolution is handled inline in the callback handler (`onEdit`/`onEditField`).
+
+**Why:** Without this guard, the user starts an edit on transaction A, then
+taps edit on B, and the system silently supersedes A's edit. The user's next
+message (intended for A) is now captured as B's edit answer, producing a
+corrupted transaction. The explicit resolution prevents data corruption.
+
+**Alternative considered:** Silently queue edits. Rejected — the user would
+not know which edit their next message applies to.
+
+### 8. Confirm/cancel in a batch doesn't affect siblings
+
+**Decision:** `onConfirm` and `onCancel` resolve only the target row. They do
+NOT call `supersedeActive` or touch sibling rows. The batch rows stay active
+until individually resolved, cancelled, or expired.
+
+**Why:** The user must be able to confirm transaction #1, then confirm
+transaction #2, without #3 being prematurely cancelled.
+
+**Alternative considered:** When one is confirmed, supersede all others.
+Rejected — that would lose the other transactions extracted from the same
+message.
+
+### 9. `processNewMessage` supersedes all batch rows
+
+**Decision:** When a new message arrives (not a callback), the existing
+`supersedeActive` in `processNewMessage` still runs and supersedes ALL active
+rows (batch confirmations, edits, clarifications). The user has moved on to a
+new topic.
+
+**Why:** This is the existing behaviour and is correct — if the user sends a
+new message while confirmations are pending, they're starting a new
+conversation. All stale rows should be cleared.

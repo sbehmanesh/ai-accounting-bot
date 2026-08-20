@@ -112,6 +112,19 @@ class HandleIncomingMessage
             return;
         }
 
+        // Edit-conflict resolution actions are handled separately — they don't
+        // require the target token's row to be active.
+        if ($payload->action === CallbackPayload::ACTION_EDIT_CONFLICT_CONTINUE) {
+            // Just ack — the user stays in the old edit.
+            return;
+        }
+
+        if ($payload->action === CallbackPayload::ACTION_EDIT_CONFLICT_ABANDON) {
+            $this->onEditConflictAbandon($platform, $user, $message, $payload);
+
+            return;
+        }
+
         /** @var PendingInteraction|null $pending */
         $pending = PendingInteraction::query()->where('token', $payload->token)->first();
 
@@ -168,6 +181,19 @@ class HandleIncomingMessage
      */
     protected function onEdit(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
     {
+        // Detect edit conflict: another confirmation's edit is already active.
+        $activeEdit = $this->pendingManager->findActiveEdit($user);
+        if ($activeEdit !== null && $activeEdit->token !== $pending->token) {
+            $this->presentEditConflict($platform, $user, $message->chatId, $activeEdit, $pending);
+
+            return;
+        }
+
+        // Same token already being edited — just ack, no duplicate edit row.
+        if ($activeEdit !== null && $activeEdit->token === $pending->token) {
+            return;
+        }
+
         $keyboard = InlineKeyboard::make([
             [
                 KeyboardButton::callback(__('messages.edit.field_amount'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_FIELD, $pending->token, 'amount')->encode()),
@@ -201,6 +227,19 @@ class HandleIncomingMessage
             return;
         }
 
+        // Detect edit conflict: another confirmation's edit is already active.
+        $activeEdit = $this->pendingManager->findActiveEdit($user);
+        if ($activeEdit !== null && $activeEdit->token !== $pending->token) {
+            $this->presentEditConflict($platform, $user, $message->chatId, $activeEdit, $pending);
+
+            return;
+        }
+
+        // Same token already being edited — just ack.
+        if ($activeEdit !== null && $activeEdit->token === $pending->token) {
+            return;
+        }
+
         $intent = $this->storedIntent($pending);
         if ($intent === null) {
             $this->pendingManager->markCancelled($pending);
@@ -213,6 +252,63 @@ class HandleIncomingMessage
 
         $this->pendingManager->createEdit($user, $intent, $question, $field);
         $this->reply($platform, $user, $message->chatId, $question);
+    }
+
+    /**
+     * Present the edit-conflict resolution keyboard when the user taps edit
+     * on a confirmation while another confirmation's edit is already active.
+     */
+    protected function presentEditConflict(
+        MessagingPlatform $platform,
+        User $user,
+        string $chatId,
+        PendingInteraction $activeEdit,
+        PendingInteraction $newTarget,
+    ): void {
+        $keyboard = InlineKeyboard::make([
+            [
+                KeyboardButton::callback(
+                    __('messages.edit.conflict_continue'),
+                    CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_CONFLICT_CONTINUE, $activeEdit->token)->encode(),
+                ),
+            ],
+            [
+                KeyboardButton::callback(
+                    __('messages.edit.conflict_abandon'),
+                    CallbackPayload::transaction(CallbackPayload::ACTION_EDIT_CONFLICT_ABANDON, $newTarget->token, extra: $activeEdit->token)->encode(),
+                ),
+            ],
+        ]);
+
+        $this->reply($platform, $user, $chatId, __('messages.edit.conflict_body'), $keyboard);
+    }
+
+    /**
+     * The user chose "abandon old edit, start new". Supersede the old edit
+     * row and start the new edit on the target transaction.
+     */
+    protected function onEditConflictAbandon(
+        MessagingPlatform $platform,
+        User $user,
+        IncomingMessage $message,
+        CallbackPayload $payload,
+    ): void {
+        // Supersede the old edit (token is in the `extra` field).
+        if ($payload->extra !== null) {
+            $this->pendingManager->supersedeOne($payload->extra);
+        }
+
+        // Now start the new edit on the target transaction.
+        /** @var PendingInteraction|null $target */
+        $target = PendingInteraction::query()->where('token', $payload->token)->first();
+
+        if ($target === null || $target->user_id !== $user->id || ! $target->isActive()) {
+            $this->reply($platform, $user, $message->chatId, __('messages.confirmation.expired'));
+
+            return;
+        }
+
+        $this->onEdit($platform, $user, $message, $target);
     }
 
     /**
@@ -690,11 +786,13 @@ class HandleIncomingMessage
     }
 
     /**
-     * Route a collection of transaction intents: present each independently.
+     * Route a collection of transaction intents: create all confirmations
+     * in a batch so they stay active simultaneously, then present each.
      *
      * A single-element collection behaves identically to the legacy single-intent
-     * path (one confirm/persist). A multi-element collection loops and presents
-     * each element in sequence.
+     * path (one confirm/persist). A multi-element collection creates all rows
+     * in one DB transaction without superseding siblings, then sends each
+     * confirmation message.
      */
     protected function routeCollection(
         MessagingPlatform $platform,
@@ -702,13 +800,40 @@ class HandleIncomingMessage
         string $chatId,
         TransactionIntentCollection $collection,
     ): void {
+        $confirmable = [];
+        $rows = [];
+
         foreach ($collection->all() as $intent) {
             if ($intent->isAmbiguous() || $intent->type === TransactionType::Unknown) {
                 $this->askClarification($platform, $user, $chatId, $intent);
                 continue;
             }
 
-            $this->presentConfirmation($platform, $user, $chatId, $intent);
+            $confirmable[] = $intent;
+        }
+
+        if ($confirmable === []) {
+            return;
+        }
+
+        // Create all confirmation rows in one batch, then present each.
+        $rows = $this->pendingManager->createBatch(
+            $user,
+            new TransactionIntentCollection($confirmable),
+        );
+
+        foreach ($rows as $i => $pending) {
+            $summary = $this->summary->forIntent($confirmable[$i]);
+
+            $keyboard = InlineKeyboard::make([
+                [
+                    KeyboardButton::callback(__('messages.confirmation.confirm'), CallbackPayload::transaction(CallbackPayload::ACTION_CONFIRM, $pending->token)->encode()),
+                    KeyboardButton::callback(__('messages.confirmation.cancel'), CallbackPayload::transaction(CallbackPayload::ACTION_CANCEL, $pending->token)->encode()),
+                ],
+                [KeyboardButton::callback(__('messages.confirmation.edit'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT, $pending->token)->encode())],
+            ]);
+
+            $this->reply($platform, $user, $chatId, $summary, $keyboard);
         }
     }
 

@@ -33,3 +33,32 @@
 ## 6. Verification (live, real LLM)
 
 - [x] 6.1 Re-run `php artisan test --filter=LiveScenarioIntentTest` and confirm the upgraded multi-transaction tests pass against the real endpoint and no single-transaction test regresses.
+
+## 7. Batch confirmation UX (multiple active rows)
+
+- [x] 7.1 Add `createBatch` method to `PendingInteractionManager` that inserts N confirmation rows in a single DB transaction without calling `supersedeActive`. Each row gets its own token.
+- [x] 7.2 Add `supersedeOne(string $token)` to `PendingInteractionManager` that marks a single row `Superseded` by token (used by edit-conflict resolution).
+- [x] 7.3 Update `routeCollection` in `HandleIncomingMessage` to call `createBatch` instead of looping `presentConfirmation` (which calls `create` → `supersedeActive`). For the single-element case, `createBatch([$intent])` is equivalent to `create`.
+- [x] 7.4 Add `findActiveEdit(User $user): ?PendingInteraction` to `PendingInteractionManager` that returns the currently active edit row (type=Edit, status=Active), if any.
+- [x] 7.5 Add conflict detection in `onEdit`: when the user taps "edit" on confirmation X, check if an active edit exists for a *different* token. If so, present the conflict-resolution keyboard. If the same token, ack the callback (already editing). If no conflict, proceed normally.
+- [x] 7.6 Add conflict resolution handler: when the user taps "continue old edit", ack the callback. When they tap "abandon old, start new", supersede the old edit and start the new one.
+- [x] 7.7 Ensure `onConfirm` and `onCancel` resolve only the target row — they must NOT call `supersedeActive` or affect sibling batch rows.
+- [x] 7.8 Add Persian translation keys for the conflict resolution message and buttons: `messages.edit.conflict_body`, `messages.edit.conflict_continue`, `messages.edit.conflict_abandon`.
+
+## 8. Tests (batch confirmation UX)
+
+- [x] 8.1 Add `test_batch_confirmations_all_stay_active`: seed 2 pending confirmation rows via `createBatch`, confirm the first, assert the second is still active.
+- [x] 8.2 Add `test_edit_conflict_detected`: seed 2 confirmations, start edit on A, tap edit on B, assert conflict keyboard is shown.
+- [x] 8.3 Add `test_edit_conflict_abandon_resolves`: seed 2 confirmations, start edit on A, tap edit on B, choose "abandon", assert A's edit is superseded and B's edit starts.
+- [x] 8.4 Add `test_edit_conflict_continue_keeps_old`: seed 2 confirmations, start edit on A, tap edit on B, choose "continue", assert A's edit stays active.
+
+## 9. Scenarios
+
+- [x] 9.1 Update `tests/scenarios/bot-conversation-scenarios.txt` with Section 6.10–6.12: batch confirm, edit conflict, edit conflict resolution.
+
+## 10. Verification
+
+- [x] 10.1 Run `php artisan test --filter=IntentExtractionTest` and confirm all 13 tests pass.
+- [x] 10.2 Run `php artisan test --filter=EndToEndSmokeTest` and confirm all 2 tests pass.
+- [ ] 10.3 Run `php artisan test --filter=LiveScenarioIntentTest` (real LLM) and confirm the multi-transaction tests pass and no single-transaction test regresses.
+- [x] 10.4 If any test fails, fix the code and re-run until all pass.

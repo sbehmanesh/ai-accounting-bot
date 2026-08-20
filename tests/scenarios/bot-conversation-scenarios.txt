@@ -702,6 +702,39 @@ Bot: (confirms)
 User: ۱۰ تومنم دادم واسه دسر
 Expected: Bot extracts 10,000 tomans for dessert (separate transaction).
 
+--- Scenario 6.11: Batch confirmations from one multi-transaction message ---
+User: ۲۰ تومن ناهار و ۱۰ تومن نوشابه
+Bot: (sends confirmation #1: "۲۰٬۰۰۰ تومان — ناهار (خوراک)" with confirm/cancel/edit buttons)
+Bot: (sends confirmation #2: "۱۰٬۰۰۰ تومان — نوشابه (خوراک)" with confirm/cancel/edit buttons)
+User: (clicks confirm on #1)
+Bot: "تراکنش با موفقیت ثبت شد."
+User: (clicks confirm on #2)
+Bot: "تراکنش با موفقیت ثبت شد."
+Expected: Both confirmations are accepted — neither returns "expired".
+Note: The two confirmations are sent sequentially but both are active
+simultaneously. The user can act on them in any order.
+
+--- Scenario 6.12: Edit conflict — two active confirmations, tap edit on both ---
+User: ۲۰ تومن ناهار و ۱۰ تومن نوشابه
+Bot: (sends confirmation #1 for ناهار)
+Bot: (sends confirmation #2 for نوشابه)
+User: (clicks edit on #1)
+Bot: "کدوم فیلد رو می‌خوای ویرایش کنی؟" with field buttons
+User: (clicks edit on #2 — while #1's edit is still active)
+Bot: "شما داشتی تراکنش دیگه‌ای رو ویرایش می‌کردی، می‌خوای چی کار کنی؟"
+     [ باشه ویرایش همون قبلی رو ادامه می‌دم ]  [ ولش کن بریم برای ویرایش این یکی ]
+Expected: Bot detects the conflict and presents the resolution keyboard.
+
+--- Scenario 6.13: Edit conflict — abandon old edit, start new ---
+User: (in Scenario 6.12 state, taps "ولش کن بریم برای ویرایش این یکی")
+Bot: "کدوم فیلد رو می‌خوای ویرایش کنی؟" (for #2, the نوشابه transaction)
+Expected: Old edit (#1) is superseded; new edit (#2) starts.
+
+--- Scenario 6.14: Edit conflict — continue old edit ---
+User: (in Scenario 6.12 state, taps "باشه ویرایش همون قبلی رو ادامه می‌دم")
+Bot: (no visible change — the callback is acked, user stays in #1's edit)
+Expected: Old edit (#1) remains active; no new edit started.
+
 ================================================================================
   SECTION 7: LONG FOLLOW-UP & REPORT REQUESTS
 ================================================================================
