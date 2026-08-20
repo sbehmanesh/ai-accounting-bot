@@ -149,6 +149,31 @@ class PendingInteractionManager
         return $this->transition($pending, PendingInteractionStatus::Cancelled);
     }
 
+    /**
+     * Record that the user is in a report search/custom flow awaiting their
+     * description. Stores the report kind in partial_intent for later routing.
+     */
+    public function createAwaitingReport(User $user, \App\Enums\ReportKind $reportKind): PendingInteraction
+    {
+        $this->supersedeActive($user);
+
+        return PendingInteraction::create([
+            'user_id' => $user->id,
+            'type' => PendingInteractionType::AwaitingReport,
+            'status' => PendingInteractionStatus::Active,
+            'question' => null,
+            'partial_intent' => ['report_kind' => $reportKind->value],
+            'token' => Str::random(32),
+            'pending_field' => null,
+            'expires_at' => now()->addMinutes((int) config('messaging.pending_interaction_ttl_minutes', 30)),
+            'resolved_at' => null,
+        ]);
+    }
+
+    /**
+     * Supersede a single row by token, without affecting siblings.
+     * Used by edit-conflict resolution when the user abandons an old edit
+     * in favour of a new one.
     public function markSuperseded(PendingInteraction $pending): PendingInteraction
     {
         return $this->transition($pending, PendingInteractionStatus::Superseded);

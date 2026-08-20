@@ -73,4 +73,36 @@ class JalaliDate
     {
         return $this->formatJalali(Date::today(), $format, $persianDigits);
     }
+
+    /**
+     * Return the Gregorian start of the current Jalali week (Saturday).
+     *
+     * Jalali weeks start on Saturday (شنبه), which is day-of-week 0 in
+     * morilog/jalali. The computation subtracts the current day-of-week
+     * from today to find the most recent Saturday.
+     */
+    public function startOfWeek(): CarbonInterface
+    {
+        $today = Carbon::today();
+        $jalaliToday = $this->toJalali($today);
+        $dayOfWeek = $jalaliToday->getDayOfWeek(); // 0=Saturday, 6=Friday
+
+        return $today->copy()->subDays($dayOfWeek)->startOfDay();
+    }
+
+    /**
+     * Return the Gregorian start of the current Jalali month (1st day).
+     *
+     * Uses morilog/jalali's getFirstDayOfMonth() to get the Jalali 1st,
+     * then converts it back to Gregorian.
+     */
+    public function startOfMonth(): CarbonInterface
+    {
+        $today = Carbon::today();
+        $jalaliToday = $this->toJalali($today);
+
+        $firstOfMonth = $jalaliToday->getFirstDayOfMonth();
+
+        return $firstOfMonth->toCarbon()->startOfDay();
+    }
 }

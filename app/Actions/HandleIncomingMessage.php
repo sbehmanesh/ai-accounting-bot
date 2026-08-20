@@ -31,9 +31,12 @@ use App\Services\Conversation\ConversationStore;
 use App\Services\Conversation\PendingInteractionManager;
 use App\Services\Finance\TransactionSummary;
 use App\Services\Media\MediaDownloader;
+use App\Services\JalaliDate;
 use App\Services\Media\MediaValidationException;
 use App\Services\Reports\ReportQuery;
 use Illuminate\Support\Facades\Cache;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -67,6 +70,7 @@ class HandleIncomingMessage
         private readonly TransactionSummary $summary,
         private readonly ConfirmTransaction $confirmTransaction,
         private readonly IntentValidator $validator,
+        private readonly JalaliDate $jalali,
         private readonly RecordAiRequest $recordAiRequest,
         private readonly GenerateLinkCode $generateLinkCode,
         private readonly RedeemLinkCode $redeemLinkCode,
@@ -108,7 +112,16 @@ class HandleIncomingMessage
         // Always ack so the client stops its loading spinner.
         $this->answer($platform, $query?->id ?? '');
 
-        if ($payload === null || $payload->domain !== CallbackPayload::DOMAIN_TRANSACTION) {
+        if ($payload === null) {
+            return;
+        }
+
+        if ($payload->domain === CallbackPayload::DOMAIN_REPORT) {
+            $this->handleReportCallback($platform, $user, $message);
+            return;
+        }
+
+        if ($payload->domain !== CallbackPayload::DOMAIN_TRANSACTION) {
             return;
         }
 
@@ -339,6 +352,8 @@ class HandleIncomingMessage
     {
         match ($command) {
             'start' => $this->onStart($platform, $user, $message),
+            'transactions' => $this->onTransactions($platform, $user, $message),
+            'report' => $this->onReportMenu($platform, $user, $message),
             'help' => $this->onHelp($platform, $user, $message),
             'balance' => $this->onBalance($platform, $user, $message),
             'cancel' => $this->onCancelCommand($platform, $user, $message),
@@ -415,6 +430,14 @@ class HandleIncomingMessage
 
         // 2) Record the user's turn (text summary + media reference, no raw audio).
         $this->conversations->recordUserMessage($user, $message, $media);
+
+        // 2.5) If the user is in a report search/custom flow, route there first.
+        $pending = $this->pendingManager->findActive($user);
+        if ($pending !== null && $pending->type === PendingInteractionType::AwaitingReport->value) {
+            $this->handleAwaitingReport($platform, $user, $message, $media, $pending);
+
+            return;
+        }
 
         // 3) Dispatch classification: every new message (text OR voice) is
         //    classified into transaction | report | other before any other
@@ -946,6 +969,8 @@ class HandleIncomingMessage
     protected function primaryKeyboard(): ReplyKeyboard
     {
         return ReplyKeyboard::grid([
+            __('messages.menu.transactions'),
+            __('messages.menu.report'),
             __('messages.menu.balance'),
             __('messages.menu.help'),
             __('messages.menu.cancel'),
@@ -964,6 +989,8 @@ class HandleIncomingMessage
         return match (trim($text)) {
             __('messages.menu.help') => 'help',
             __('messages.menu.balance') => 'balance',
+            __('messages.menu.transactions') => 'transactions',
+            __('messages.menu.report') => 'report',
             __('messages.menu.cancel') => 'cancel',
             default => null,
         };
@@ -1005,5 +1032,211 @@ class HandleIncomingMessage
     protected function redeemLinkCode(MessagingAccount $account, string $code)
     {
         return ($this->redeemLinkCode)($account, $code);
+    }
+
+    // ---- report menu handlers (tasks 3.1-3.4, 4.2-4.5) --------------------------
+
+    /**
+     * Show the transaction list sub-menu with inline keyboard.
+     */
+    protected function onTransactions(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $keyboard = InlineKeyboard::make([
+            [
+                KeyboardButton::callback(
+                    __('messages.sub_menu.recent_10'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_RECENT_10)->encode()
+                ),
+                KeyboardButton::callback(
+                    __('messages.sub_menu.search'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_SEARCH)->encode()
+                ),
+            ],
+        ]);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.sub_menu.transactions_explanation'), $keyboard);
+    }
+
+    /**
+     * Show the account report sub-menu with inline keyboard.
+     */
+    protected function onReportMenu(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $keyboard = InlineKeyboard::make([
+            [
+                KeyboardButton::callback(
+                    __('messages.sub_menu.today'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_TODAY)->encode()
+                ),
+                KeyboardButton::callback(
+                    __('messages.sub_menu.yesterday'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_YESTERDAY)->encode()
+                ),
+            ],
+            [
+                KeyboardButton::callback(
+                    __('messages.sub_menu.week_to_date'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_WEEK)->encode()
+                ),
+                KeyboardButton::callback(
+                    __('messages.sub_menu.month_to_date'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_MONTH)->encode()
+                ),
+            ],
+            [
+                KeyboardButton::callback(
+                    __('messages.sub_menu.custom'),
+                    CallbackPayload::report(CallbackPayload::ACTION_REPORT_CUSTOM)->encode()
+                ),
+            ],
+        ]);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.sub_menu.report_explanation'), $keyboard);
+    }
+
+    /**
+     * Route report-domain callbacks to the correct handler.
+     */
+    protected function handleReportCallback(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $query = $message->callbackQuery;
+        $payload = CallbackPayload::parse($query?->data);
+
+        if ($payload === null) {
+            return;
+        }
+
+        match ($payload->action) {
+            CallbackPayload::ACTION_REPORT_RECENT_10 => $this->onRecent10($platform, $user, $message),
+            CallbackPayload::ACTION_REPORT_TODAY => $this->onPeriodReport($platform, $user, $message, Carbon::today()->startOfDay(), Carbon::today()->endOfDay(), 'empty_today'),
+            CallbackPayload::ACTION_REPORT_YESTERDAY => $this->onPeriodReport($platform, $user, $message, Carbon::yesterday()->startOfDay(), Carbon::yesterday()->endOfDay(), 'empty_yesterday'),
+            CallbackPayload::ACTION_REPORT_WEEK => $this->onPeriodReport($platform, $user, $message, $this->jalali->startOfWeek(), Carbon::today()->endOfDay(), 'empty_week'),
+            CallbackPayload::ACTION_REPORT_MONTH => $this->onPeriodReport($platform, $user, $message, $this->jalali->startOfMonth(), Carbon::today()->endOfDay(), 'empty_month'),
+            CallbackPayload::ACTION_REPORT_SEARCH => $this->onSearchMode($platform, $user, $message),
+            CallbackPayload::ACTION_REPORT_CUSTOM => $this->onCustomMode($platform, $user, $message),
+            default => null,
+        };
+    }
+
+    /**
+     * Direct query: 10 most recent transactions (zero AI).
+     */
+    protected function onRecent10(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $request = new ReportRequest(
+            kind: ReportKind::TransactionList,
+            limit: 10,
+        );
+
+        $result = $this->reports->transactionList($user, $request);
+
+        if ($result->isEmpty()) {
+            $this->reply($platform, $user, $message->chatId, __('messages.reporting.empty_recent_10'));
+
+            return;
+        }
+
+        $this->reply($platform, $user, $message->chatId, $this->summary->forReport($user, $result));
+    }
+
+    /**
+     * Direct query: fixed-period summary (today, yesterday, week, month) — zero AI.
+     */
+    protected function onPeriodReport(MessagingPlatform $platform, User $user, IncomingMessage $message, CarbonInterface $from, CarbonInterface $to, string $emptyKey): void
+    {
+        $request = new ReportRequest(
+            kind: ReportKind::TransactionSummary,
+            from: $from instanceof Carbon ? $from : Carbon::instance($from),
+            to: $to instanceof Carbon ? $to : Carbon::instance($to),
+        );
+
+        $result = $this->reports->transactionSummary($user, $request);
+
+        if ($result->isEmpty()) {
+            $this->reply($platform, $user, $message->chatId, __('messages.reporting.'.$emptyKey));
+
+            return;
+        }
+
+        $this->reply($platform, $user, $message->chatId, $this->summary->forReport($user, $result));
+    }
+
+    /**
+     * Enter search mode: create AwaitingReport pending interaction.
+     */
+    protected function onSearchMode(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $this->pendingManager->createAwaitingReport($user, ReportKind::TransactionList);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.reporting.search_prompt'));
+    }
+
+    /**
+     * Enter custom report mode: create AwaitingReport pending interaction.
+     */
+    protected function onCustomMode(MessagingPlatform $platform, User $user, IncomingMessage $message): void
+    {
+        $this->pendingManager->createAwaitingReport($user, ReportKind::TransactionSummary);
+
+        $this->reply($platform, $user, $message->chatId, __('messages.reporting.custom_prompt'));
+    }
+
+    /**
+     * Handle the user's response to search/custom report prompts.
+     */
+    protected function handleAwaitingReport(MessagingPlatform $platform, User $user, IncomingMessage $message, ?Media $media, PendingInteraction $pending): void
+    {
+        // Resolve the pending interaction
+        $pending->update([
+            'status' => PendingInteractionStatus::Superseded->value,
+            'resolved_at' => now(),
+        ]);
+
+        // Extract the report from the user's message via AI
+        [$request] = $this->requestBuilder->build($message, $media, $this->conversations->recentContext($user));
+
+        try {
+            $response = $this->ai->extractReport($request);
+        } catch (IntentExtractionException $e) {
+            $this->recordFailure($e, 'report', $user);
+            $this->reply($platform, $user, $message->chatId, __($e->messageKey));
+
+            return;
+        }
+
+        $this->recordAiRequest->record($response, 'report', success: true, user: $user);
+
+        /** @var ReportRequest $extracted */
+        $extracted = $response->intent;
+
+        // For custom reports, validate period ≤ 365 days
+        $reportKind = ReportKind::from($pending->partial_intent['report_kind'] ?? 'transaction_summary');
+
+        if ($reportKind === ReportKind::TransactionSummary && $extracted->from !== null && $extracted->to !== null) {
+            $days = $extracted->from->diffInDays($extracted->to);
+            if ($days > 365) {
+                $this->reply($platform, $user, $message->chatId, __('messages.reporting.period_too_long'));
+
+                return;
+            }
+        }
+
+        $merged = $this->mergeReportRequest(null, $extracted);
+        $merged = new ReportRequest(kind: $reportKind, from: $merged->from, to: $merged->to, categoryId: $merged->categoryId, categoryName: $merged->categoryName, counterpartyName: $merged->counterpartyName, amount: $merged->amount, periodToken: $merged->periodToken, limit: $extracted->limit ?? $merged->limit);
+
+        $result = match ($merged->kind) {
+            ReportKind::TransactionList => $this->reports->transactionList($user, $merged),
+            ReportKind::TransactionSummary => $this->reports->transactionSummary($user, $merged),
+            ReportKind::DebtDetails => $this->reports->debtDetails($user, $merged),
+        };
+
+        $this->cacheReportRequest($user, $merged);
+
+        // For custom summary, use the richer format
+        if ($merged->kind === ReportKind::TransactionSummary) {
+            $this->reply($platform, $user, $message->chatId, $this->summary->forCustomSummary($user, $result));
+        } else {
+            $this->reply($platform, $user, $message->chatId, $this->summary->forReport($user, $result));
+        }
     }
 }

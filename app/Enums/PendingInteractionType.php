@@ -15,4 +15,7 @@ enum PendingInteractionType: string
 
     /** The user tapped a field to edit; the system awaits that field's new value. */
     case Edit = 'edit';
+
+    /** The user tapped a report search or custom report; the system awaits the description. */
+    case AwaitingReport = 'awaiting_report';
 }

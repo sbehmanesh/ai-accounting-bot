@@ -123,6 +123,129 @@ class TransactionSummary
     }
 
     /**
+     * Richer custom summary: split expense/income sections with percentages
+     * and categories ordered by amount descending (Decision 4; spec: menu-reports
+     * "Richer custom summary format").
+     */
+    public function forCustomSummary(User $user, ReportResult $result): string
+    {
+        if ($result->isEmpty()) {
+            return $this->emptyReply($result);
+        }
+
+        $lines = [__('messages.reporting.custom_summary')];
+
+        $totals = $result->categoryTotals;
+
+        // Separate expense and income categories
+        $expenseCategories = array_filter($totals, fn (CategoryTotal $t) => $t->expense > 0);
+        $incomeCategories = array_filter($totals, fn (CategoryTotal $t) => $t->income > 0);
+
+        // Sort each by amount descending
+        usort($expenseCategories, fn (CategoryTotal $a, CategoryTotal $b) => $b->expense <=> $a->expense);
+        usort($incomeCategories, fn (CategoryTotal $a, CategoryTotal $b) => $b->income <=> $a->income);
+
+        $totalExpenses = (int) $result->totalExpenses;
+        $totalIncome = (int) $result->totalIncome;
+
+        // Expense section
+        if ($totalExpenses > 0 && ! empty($expenseCategories)) {
+            $lines[] = '';
+            $lines[] = __('messages.reporting.expenses_section');
+            $lines[] = __('messages.reporting.total_expenses', ['amount' => $this->amount($totalExpenses)]);
+
+            foreach ($expenseCategories as $total) {
+                $lines[] = $this->customCategoryLine($total, 'expense', $totalExpenses);
+            }
+        }
+
+        // Income section
+        if ($totalIncome > 0 && ! empty($incomeCategories)) {
+            $lines[] = '';
+            $lines[] = __('messages.reporting.income_section');
+            $lines[] = __('messages.reporting.total_income', ['amount' => $this->amount($totalIncome)]);
+
+            foreach ($incomeCategories as $total) {
+                $lines[] = $this->customCategoryLine($total, 'income', $totalIncome);
+            }
+        }
+
+        if ($result->allTime) {
+            $lines[] = __('messages.reporting.all_time_note');
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * One category line for the custom summary: shows amount and percentage
+     * of the section total.
+     */
+    private function customCategoryLine(CategoryTotal $total, string $side, int $sectionTotal): string
+    {
+        $name = $total->categoryId !== null && $total->name !== '' ? $total->name : __('messages.reporting.uncategorized');
+        $amount = $side === 'expense' ? $total->expense : $total->income;
+        $percent = $sectionTotal > 0 ? (int) round($amount / $sectionTotal * 100) : 0;
+
+        return '• '.$name.' — '.$this->amount($amount).' ('.__('messages.reporting.percentage_format', ['percent' => $this->digits->toPersianDigits((string) $percent)]).')';
+    }
+
+    /**
+     * Render a period-based summary (for fixed-period reports) — uses the
+     * existing combined format.
+     */
+    private function summaryReport(ReportResult $result): string
+    {
+        $lines = [
+            __('messages.reporting.title_summary'),
+            __('messages.reporting.total_expenses', ['amount' => $this->amount((int) $result->totalExpenses)]),
+            __('messages.reporting.total_income', ['amount' => $this->amount((int) $result->totalIncome)]),
+        ];
+
+        if (! empty($result->categoryTotals)) {
+            $lines[] = __('messages.reporting.by_category');
+            foreach ($result->categoryTotals as $total) {
+                $lines[] = $this->categoryLine($total);
+            }
+        }
+
+        if ($result->allTime) {
+            $lines[] = __('messages.reporting.all_time_note');
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * One category breakdown line. The variant depends on which sides have
+     * movement; «بدون دسته» is shown when the category id is null.
+     */
+    private function categoryLine(CategoryTotal $total): string
+    {
+        $name = $total->categoryId !== null && $total->name !== '' ? $total->name : __('messages.reporting.uncategorized');
+
+        if ($total->expense > 0 && $total->income > 0) {
+            return (string) __('messages.reporting.category_line', [
+                'name' => $name,
+                'expense' => $this->amount($total->expense),
+                'income' => $this->amount($total->income),
+            ]);
+        }
+
+        if ($total->expense > 0) {
+            return (string) __('messages.reporting.category_line_expense', [
+                'name' => $name,
+                'amount' => $this->amount($total->expense),
+            ]);
+        }
+
+        return (string) __('messages.reporting.category_line_income', [
+            'name' => $name,
+            'amount' => $this->amount($total->income),
+        ]);
+    }
+
+    /**
      * Build the reply for an empty report, explaining why no rows matched.
      */
     private function emptyReply(ReportResult $result): string
@@ -181,60 +304,6 @@ class TransactionSummary
         }
 
         return (string) __('messages.reporting.list_row', $replacements);
-    }
-
-    /**
-     * Aggregate totals and a per-category breakdown.
-     */
-    private function summaryReport(ReportResult $result): string
-    {
-        $lines = [
-            __('messages.reporting.title_summary'),
-            __('messages.reporting.total_expenses', ['amount' => $this->amount((int) $result->totalExpenses)]),
-            __('messages.reporting.total_income', ['amount' => $this->amount((int) $result->totalIncome)]),
-        ];
-
-        if (! empty($result->categoryTotals)) {
-            $lines[] = __('messages.reporting.by_category');
-            foreach ($result->categoryTotals as $total) {
-                $lines[] = $this->categoryLine($total);
-            }
-        }
-
-        if ($result->allTime) {
-            $lines[] = __('messages.reporting.all_time_note');
-        }
-
-        return implode("\n", $lines);
-    }
-
-    /**
-     * One category breakdown line. The variant depends on which sides have
-     * movement; «بدون دسته» is shown when the category id is null.
-     */
-    private function categoryLine(CategoryTotal $total): string
-    {
-        $name = $total->categoryId !== null && $total->name !== '' ? $total->name : __('messages.reporting.uncategorized');
-
-        if ($total->expense > 0 && $total->income > 0) {
-            return (string) __('messages.reporting.category_line', [
-                'name' => $name,
-                'expense' => $this->amount($total->expense),
-                'income' => $this->amount($total->income),
-            ]);
-        }
-
-        if ($total->expense > 0) {
-            return (string) __('messages.reporting.category_line_expense', [
-                'name' => $name,
-                'amount' => $this->amount($total->expense),
-            ]);
-        }
-
-        return (string) __('messages.reporting.category_line_income', [
-            'name' => $name,
-            'amount' => $this->amount($total->income),
-        ]);
     }
 
     /**

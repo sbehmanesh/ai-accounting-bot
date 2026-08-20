@@ -18,7 +18,23 @@ final class CallbackPayload
 {
     public const DOMAIN_TRANSACTION = 'tx';
 
+    public const DOMAIN_REPORT = 'rpt';
+
     public const ACTION_CONFIRM = 'confirm';
+
+    public const ACTION_REPORT_RECENT_10 = 'recent_10';
+
+    public const ACTION_REPORT_TODAY = 'today';
+
+    public const ACTION_REPORT_YESTERDAY = 'yesterday';
+
+    public const ACTION_REPORT_WEEK = 'week';
+
+    public const ACTION_REPORT_MONTH = 'month';
+
+    public const ACTION_REPORT_SEARCH = 'search';
+
+    public const ACTION_REPORT_CUSTOM = 'custom';
 
     public const ACTION_EDIT = 'edit';
 
@@ -59,6 +75,14 @@ final class CallbackPayload
     public static function transaction(string $action, string $token, ?string $field = null, ?string $extra = null): self
     {
         return new self(self::DOMAIN_TRANSACTION, $action, $token, $field, $extra);
+    }
+
+    /**
+     * Build a report callback payload for the given action.
+     */
+    public static function report(string $action): self
+    {
+        return new self(self::DOMAIN_REPORT, $action, 'rpt');
     }
 
     /**
