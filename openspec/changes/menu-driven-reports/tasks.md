@@ -38,3 +38,8 @@
 - [x] 6.2 Update `menuCommandFromText()` to recognize the new button labels as commands
 - [x] 6.3 Add routing in `handleCommand()` for the new commands
 - [x] 6.4 Wire `handleCallback()` to dispatch `rpt` domain callbacks to `handleReportCallback()`
+
+## 7. Bug fix: menu command routing gate
+
+- [x] 7.1 Add `transactions` and `report` to the early-return command gate in `process()` (line 96): change `['start', 'help', 'balance', 'cancel', 'link']` to `['start', 'help', 'balance', 'cancel', 'link', 'transactions', 'report']`
+- [x] 7.2 Verify that tapping `📋 لیست تراکنش‌ها` shows the transaction sub-menu and `📊 گزارش حساب` shows the report sub-menu

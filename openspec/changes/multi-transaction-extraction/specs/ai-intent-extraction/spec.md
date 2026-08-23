@@ -55,7 +55,7 @@ cancelling one SHALL NOT affect the other N−1 confirmations.
 - **WHEN** the user sends "۲۰ تومن ناهار و ۱۰ تومن نوشابه" and the model extracts 2 transactions
 - **THEN** the bot sends 2 confirmation messages, each with its own confirm/cancel/edit inline buttons
 - **AND** clicking confirm on the first one succeeds (not "expired")
-- **AND** clicking cancel on the second one succeeds (not "expired")
+- **AND** clicking cancel on the second one succeeds (not "expired"), even after the first was confirmed, cancelled, or edited
 
 ### Requirement: Edit conflict resolution
 When the user taps "edit" on a confirmation while an edit is already in
@@ -76,3 +76,25 @@ The system SHALL NOT silently supersede the in-progress edit.
 - **AND** the user taps "edit" on A, then taps "edit" on A again (double-tap)
 - **THEN** the system treats it as the same edit — no conflict message, no
   duplicate edit row
+
+### Requirement: Batch row isolation during edit
+When the user edits one transaction in a batch, the system SHALL NOT supersede
+any sibling batch confirmation rows. The other N−1 confirmations SHALL remain
+active and their confirm/cancel buttons SHALL continue to work. An edit
+operation on transaction A SHALL only affect the edit row for A; the
+confirmation rows for B, C, … SHALL be untouched.
+
+#### Scenario: Editing one transaction does not expire others
+- **WHEN** the user has 3 active confirmations (A, B, C) from one message
+- **AND** the user taps "edit" on A and selects a field
+- **THEN** B and C confirmation rows are still active
+- **AND** tapping confirm on B succeeds (not "expired")
+
+### Requirement: Confirmation/cancel message edit
+When the user confirms or cancels a transaction, the system SHALL edit the
+original confirmation message to replace the inline keyboard with a status
+indicator showing the result.
+
+#### Scenario: Confirm edits the message
+- **WHEN** the user taps "confirm" on a pending transaction
+- **THEN** the bot edits the original message to show "✅ تأیید شد" without the inline keyboard

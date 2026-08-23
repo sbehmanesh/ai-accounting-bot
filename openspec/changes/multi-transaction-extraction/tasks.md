@@ -60,5 +60,32 @@
 
 - [x] 10.1 Run `php artisan test --filter=IntentExtractionTest` and confirm all 13 tests pass.
 - [x] 10.2 Run `php artisan test --filter=EndToEndSmokeTest` and confirm all 2 tests pass.
-- [ ] 10.3 Run `php artisan test --filter=LiveScenarioIntentTest` (real LLM) and confirm the multi-transaction tests pass and no single-transaction test regresses.
+- [x] 10.3 Run `php artisan test --filter=LiveScenarioIntentTest` (real LLM) and confirm the multi-transaction tests pass and no single-transaction test regresses.
 - [x] 10.4 If any test fails, fix the code and re-run until all pass.
+
+## 11. Fix batch confirmation expiry during edit
+
+- [x] 11.1 Add `supersedeActiveEdits(User $user)` to `PendingInteractionManager` that only supersedes rows of type Edit (not Confirmation), preserving batch rows.
+- [x] 11.2 Add `createEditForBatch(User $user, TransactionIntent $intent, string $question, string $field)` that uses `supersedeActiveEdits` instead of `supersedeActive`.
+- [x] 11.3 Add `createConfirmationForBatch(User $user, TransactionIntent $intent)` that uses `supersedeActiveEdits` instead of `supersedeActive`.
+- [x] 11.4 Update `presentConfirmation` in `HandleIncomingMessage` to accept a `bool $isBatchEdit = false` flag and use `createConfirmationForBatch` when true.
+- [x] 11.5 Update `handleEditAnswer` to pass `$isBatchEdit = true` to `presentConfirmation` so the new confirmation row doesn't wipe siblings.
+- [x] 11.6 Update `onEditField` to use `createEditForBatch` so starting an edit doesn't wipe sibling batch rows.
+
+## 12. Edit confirmation messages on confirm/cancel
+
+- [x] 12.1 Add `message_id` column to `pending_interactions` table to store the original message ID for later editing.
+- [x] 12.2 Store `message_id` on `PendingInteraction` rows when creating confirmations (in `createBatch`, `createConfirmation`, `createConfirmationForBatch`).
+- [x] 12.3 Add `editMessageText(string $chatId, int $messageId, string $text)` to `MessagingPlatform` contract.
+- [x] 12.4 Implement `editMessageText` in `HttpBotPlatform` (calls `editMessageText` API).
+- [x] 12.5 Update `onConfirm` to edit the original message: append status icon + text, remove keyboard.
+- [x] 12.6 Update `onCancel` to edit the original message: append status icon + text, remove keyboard.
+- [x] 12.7 Add Persian translation keys: `messages.confirmation.confirmed_status` → "✅ تأیید شد", `messages.confirmation.cancelled_status` → "❌ لغو شد".
+
+## 13. Tests
+
+- [x] 13.1 Add `test_batch_edit_does_not_expire_siblings`: seed 3 batch confirmations, start edit on A, assert B and C are still active.
+- [x] 13.2 Add `test_edit_answer_does_not_expire_siblings`: seed 3 batch confirmations, complete edit on A, assert B and C are still active.
+- [x] 13.3 Add `test_confirm_edits_original_message`: confirm a transaction, assert the platform received an `editMessageText` call with status text.
+- [ ] 13.4 Run `php artisan test --filter=IntentExtractionTest` and confirm all tests pass.
+- [ ] 13.5 Run `php artisan test --filter=EndToEndSmokeTest` and confirm all tests pass.

@@ -42,6 +42,54 @@ class PendingInteractionManager
     }
 
     /**
+     * Record a confirmation for the batch-edit path — does NOT supersede
+     * sibling confirmation rows. Only the previous edit row (if any) is
+     * superseded. Used by handleEditAnswer after an edit is completed.
+     */
+    public function createConfirmationForBatch(User $user, TransactionIntent $intent): PendingInteraction
+    {
+        $this->supersedeActiveEdits($user);
+
+        return PendingInteraction::create([
+            'user_id' => $user->id,
+            'type' => PendingInteractionType::Confirmation,
+            'status' => PendingInteractionStatus::Active,
+            'question' => null,
+            'partial_intent' => $intent->toArray(),
+            'token' => Str::random(32),
+            'pending_field' => null,
+            'expires_at' => now()->addMinutes((int) config('messaging.pending_interaction_ttl_minutes', 30)),
+            'resolved_at' => null,
+        ]);
+    }
+
+    /**
+     * Record an edit row for the batch path — only supersedes previous edit
+     * rows, not confirmation batch rows. Used by onEditField during batch
+     * confirmation editing.
+     */
+    public function createEditForBatch(
+        User $user,
+        TransactionIntent $intent,
+        string $question,
+        string $pendingField,
+    ): PendingInteraction {
+        $this->supersedeActiveEdits($user);
+
+        return PendingInteraction::create([
+            'user_id' => $user->id,
+            'type' => PendingInteractionType::Edit,
+            'status' => PendingInteractionStatus::Active,
+            'question' => $question,
+            'partial_intent' => $intent->toArray(),
+            'token' => Str::random(32),
+            'pending_field' => $pendingField,
+            'expires_at' => now()->addMinutes((int) config('messaging.pending_interaction_ttl_minutes', 30)),
+            'resolved_at' => null,
+        ]);
+    }
+
+    /**
      * Record a clarifying question and the partial intent it is resolving.
      */
     public function createClarification(
@@ -224,6 +272,23 @@ class PendingInteractionManager
     {
         PendingInteraction::query()
             ->where('user_id', $user->id)
+            ->where('status', PendingInteractionStatus::Active->value)
+            ->update([
+                'status' => PendingInteractionStatus::Superseded->value,
+                'resolved_at' => now(),
+            ]);
+    }
+
+    /**
+     * Supersede only the user's active edit rows (type=Edit), leaving
+     * confirmation batch rows untouched. Used during batch-mode edit
+     * operations so sibling confirmations stay active.
+     */
+    protected function supersedeActiveEdits(User $user): void
+    {
+        PendingInteraction::query()
+            ->where('user_id', $user->id)
+            ->where('type', PendingInteractionType::Edit->value)
             ->where('status', PendingInteractionStatus::Active->value)
             ->update([
                 'status' => PendingInteractionStatus::Superseded->value,

@@ -93,7 +93,7 @@ class HandleIncomingMessage
         }
 
         $command = $message->command() ?? $this->menuCommandFromText($message->text);
-        if (in_array($command, ['start', 'help', 'balance', 'cancel', 'link'], true)) {
+        if (in_array($command, ['start', 'help', 'balance', 'cancel', 'link', 'transactions', 'report'], true)) {
             $this->handleCommand($platform, $user, $message, $command);
 
             return;
@@ -170,12 +170,29 @@ class HandleIncomingMessage
             ? 'messages.confirmation.confirmed'
             : ($result->alreadyDone ? 'messages.confirmation.already_done' : ($result->messageKey ?? 'errors.generic'));
 
+        $statusText = $result->confirmed
+            ? __('messages.confirmation.confirmed_status')
+            : ($result->alreadyDone ? '' : '');
+
+        // Edit the original confirmation message to show the result.
+        $this->editConfirmationMessage($platform, $message->chatId, $pending, $statusText);
+
+        // Send a reply with the result text.
         $this->reply($platform, $user, $message->chatId, __($key));
     }
 
     protected function onCancel(MessagingPlatform $platform, User $user, IncomingMessage $message, PendingInteraction $pending): void
     {
         $this->pendingManager->markCancelled($pending);
+
+        // Edit the original confirmation message to show the cancelled status.
+        $this->editConfirmationMessage(
+            $platform,
+            $message->chatId,
+            $pending,
+            __('messages.confirmation.cancelled_status'),
+        );
+
         $this->reply($platform, $user, $message->chatId, __('messages.confirmation.cancelled'));
     }
 
@@ -263,7 +280,7 @@ class HandleIncomingMessage
 
         $question = __('messages.edit.ask_'.$field);
 
-        $this->pendingManager->createEdit($user, $intent, $question, $field);
+        $this->pendingManager->createEditForBatch($user, $intent, $question, $field);
         $this->reply($platform, $user, $message->chatId, $question);
     }
 
@@ -568,7 +585,7 @@ class HandleIncomingMessage
         }
 
         $this->pendingManager->markResolved($pending);
-        $this->presentConfirmation($platform, $user, $message->chatId, $merged);
+        $this->presentConfirmation($platform, $user, $message->chatId, $merged, isBatchEdit: true);
     }
 
     /**
@@ -792,9 +809,11 @@ class HandleIncomingMessage
         $this->reply($platform, $user, $chatId, $question);
     }
 
-    protected function presentConfirmation(MessagingPlatform $platform, User $user, string $chatId, TransactionIntent $intent): void
+    protected function presentConfirmation(MessagingPlatform $platform, User $user, string $chatId, TransactionIntent $intent, bool $isBatchEdit = false): void
     {
-        $pending = $this->pendingManager->createConfirmation($user, $intent);
+        $pending = $isBatchEdit
+            ? $this->pendingManager->createConfirmationForBatch($user, $intent)
+            : $this->pendingManager->createConfirmation($user, $intent);
         $summary = $this->summary->forIntent($intent);
 
         $keyboard = InlineKeyboard::make([
@@ -805,7 +824,13 @@ class HandleIncomingMessage
             [KeyboardButton::callback(__('messages.confirmation.edit'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT, $pending->token)->encode())],
         ]);
 
-        $this->reply($platform, $user, $chatId, $summary, $keyboard);
+        $response = $this->reply($platform, $user, $chatId, $summary, $keyboard);
+
+        // Store the message_id so we can edit this message later on confirm/cancel.
+        $messageId = $response['result']['message_id'] ?? null;
+        if ($messageId !== null) {
+            $pending->update(['message_id' => (string) $messageId]);
+        }
     }
 
     /**
@@ -856,11 +881,55 @@ class HandleIncomingMessage
                 [KeyboardButton::callback(__('messages.confirmation.edit'), CallbackPayload::transaction(CallbackPayload::ACTION_EDIT, $pending->token)->encode())],
             ]);
 
-            $this->reply($platform, $user, $chatId, $summary, $keyboard);
+            $response = $this->reply($platform, $user, $chatId, $summary, $keyboard);
+
+            // Store the message_id so we can edit this message later on confirm/cancel.
+            $messageId = $response['result']['message_id'] ?? null;
+            if ($messageId !== null) {
+                $pending->update(['message_id' => (string) $messageId]);
+            }
         }
     }
 
     // ---- helpers ---------------------------------------------------------------
+
+    /**
+     * Edit the original confirmation message to append a status indicator
+     * (e.g. "✅ تأیید شد") and remove the inline keyboard. If the message_id
+     * was not stored (e.g. older rows), this is a no-op.
+     */
+    protected function editConfirmationMessage(
+        MessagingPlatform $platform,
+        string $chatId,
+        PendingInteraction $pending,
+        string $statusText,
+    ): void {
+        $messageId = $pending->message_id;
+        if ($messageId === null) {
+            return;
+        }
+
+        $intMessageId = (int) $messageId;
+        if ($intMessageId <= 0) {
+            return;
+        }
+
+        // Reconstruct the original summary text from the stored intent.
+        $intent = $this->storedIntent($pending);
+        $originalText = $intent !== null ? $this->summary->forIntent($intent) : '';
+
+        $editedText = $originalText . "\n\n" . $statusText;
+
+        try {
+            // Edit the text and remove the keyboard in one call.
+            $platform->editMessageText($chatId, $intMessageId, $editedText, InlineKeyboard::make([]));
+        } catch (PlatformException $e) {
+            Log::channel('messaging')->warning('editMessageText failed', [
+                'error' => $e->getMessage(),
+                'message_id' => $messageId,
+            ]);
+        }
+    }
 
     /**
      * Build a Persian context hint describing the partial intent and the
@@ -942,15 +1011,22 @@ class HandleIncomingMessage
      * Send a reply and record it as an assistant turn. Best-effort send: a
      * platform failure is logged, never surfaced as an internal detail.
      */
-    protected function reply(MessagingPlatform $platform, User $user, string $chatId, string $text, ReplyKeyboard|InlineKeyboard|null $keyboard = null): void
+    /**
+     * Send a reply and return the platform response (which includes message_id).
+     *
+     * @return array<string, mixed>
+     */
+    protected function reply(MessagingPlatform $platform, User $user, string $chatId, string $text, ReplyKeyboard|InlineKeyboard|null $keyboard = null): array
     {
         try {
-            $platform->sendText($chatId, $text, $keyboard);
+            $response = $platform->sendText($chatId, $text, $keyboard);
         } catch (PlatformException $e) {
             Log::channel('messaging')->warning('Reply send failed', ['error' => $e->getMessage()]);
+            return [];
         }
 
         $this->conversations->recordAssistant($user, $text);
+        return $response;
     }
 
     protected function answer(MessagingPlatform $platform, string $callbackId): void

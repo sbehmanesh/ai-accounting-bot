@@ -110,6 +110,43 @@ abstract class HttpBotPlatform implements MessagingPlatform
         return $this->call('answerCallbackQuery', $params);
     }
 
+    public function editMessageText(string $chatId, int $messageId, string $text, ?InlineKeyboard $keyboard = null): array
+    {
+        $params = [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+            'text' => $text,
+        ];
+
+        if ($keyboard !== null) {
+            if ($keyboard->rows === []) {
+                // Remove the inline keyboard entirely.
+                $params['reply_markup'] = ['inline_keyboard' => []];
+            } else {
+                $params['reply_markup'] = $this->renderKeyboard($keyboard);
+            }
+        }
+
+        return $this->call('editMessageText', $params);
+    }
+
+    public function editMessageReplyMarkup(string $chatId, int $messageId, ?InlineKeyboard $keyboard = null): array
+    {
+        $params = [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+        ];
+
+        if ($keyboard !== null) {
+            $params['reply_markup'] = $this->renderKeyboard($keyboard);
+        } else {
+            // Remove the inline keyboard entirely.
+            $params['reply_markup'] = ['inline_keyboard' => []];
+        }
+
+        return $this->call('editMessageReplyMarkup', $params);
+    }
+
     public function setWebhook(string $url, ?string $secret = null): array
     {
         $params = [

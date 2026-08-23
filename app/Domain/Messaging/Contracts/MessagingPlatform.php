@@ -32,6 +32,22 @@ interface MessagingPlatform
     public function platform(): Platform;
 
     /**
+     * Edit a previously sent message's text. Removes the inline keyboard
+     * (pass an empty InlineKeyboard to clear it). Bale and Telegram both
+     * support the editMessageText method.
+     *
+     * @return array<string, mixed>
+     */
+    public function editMessageText(string $chatId, int $messageId, string $text, ?InlineKeyboard $keyboard = null): array;
+
+    /**
+     * Edit only the inline keyboard of a previously sent message.
+     *
+     * @return array<string, mixed>
+     */
+    public function editMessageReplyMarkup(string $chatId, int $messageId, ?InlineKeyboard $keyboard = null): array;
+
+    /**
      * Verify the inbound webhook request is genuinely from this platform
      * (Decision 6). Returns false on any mismatch; the caller rejects + logs.
      */

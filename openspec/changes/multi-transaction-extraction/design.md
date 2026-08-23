@@ -218,3 +218,41 @@ new topic.
 **Why:** This is the existing behaviour and is correct — if the user sends a
 new message while confirmations are pending, they're starting a new
 conversation. All stale rows should be cleared.
+
+### 10. Edit operations in batch mode must NOT supersede sibling rows
+
+**Decision:** `createEdit` and `createConfirmation` (when used during a batch
+edit flow) must NOT call `supersedeActive`. Instead, they use a new
+`supersedeActiveEdits` helper that only supersedes the user's active edit row
+(if any), leaving all confirmation batch rows untouched. The existing `create`
+method is kept for the single-transaction path where superseding all rows is
+correct.
+
+**Why:** The current `create()` → `supersedeActive()` wipes all active rows
+for the user. When the user edits one transaction in a batch, the sibling
+confirmation rows are superseded and their tokens become invalid. This is the
+root cause of the "expired" error on confirm/cancel buttons after an edit.
+
+The fix introduces `createEditForBatch` and `createConfirmationForBatch`
+methods (or a flag) that skip `supersedeActive` and only clean up the
+previous edit row. The batch confirmation rows stay active.
+
+**Alternative considered:** Remove `supersedeActive` from `create` entirely.
+Rejected — the single-transaction path (clarification/edit) still needs mutual
+exclusion. Only batch-mode operations need the exception.
+
+### 11. Edit confirmation/cancel messages to show result
+
+**Decision:** When `onConfirm` or `onCancel` resolves a transaction, the bot
+edits the original confirmation message using `editMessageText` to append
+a status icon and short text (e.g. "✅ تأیید شد" / "❌ لغو شد"), and removes
+the inline keyboard via `editMessageReplyMarkup` (or combines both into one
+`editMessageText` call with `reply_markup` set to remove). The `message_id`
+from the original `sendMessage` response is stored on the `PendingInteraction`
+row so it can be referenced later.
+
+**Why:** Without editing the message, the inline keyboard stays visible after
+the action is taken, which is confusing — the user may tap confirm again and
+get "already done". Editing the message provides clear visual feedback.
+The Bale Bot API supports `editMessageText` and `editMessageReplyMarkup`
+with the same parameters as Telegram's Bot API.

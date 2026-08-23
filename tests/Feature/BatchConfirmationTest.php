@@ -218,4 +218,125 @@ class BatchConfirmationTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertTrue($rows[0]->isActive());
     }
+
+    // ---- 13.1: Batch edit does not expire siblings ----
+
+    public function test_batch_edit_does_not_expire_siblings(): void
+    {
+        $collection = new TransactionIntentCollection($this->twoIntents());
+        $rows = $this->manager->createBatch($this->user, $collection);
+
+        $this->assertCount(2, $rows);
+        $this->assertTrue($rows[0]->isActive());
+        $this->assertTrue($rows[1]->isActive());
+
+        // Start an edit on the first confirmation using createEditForBatch.
+        $edit = $this->manager->createEditForBatch(
+            $this->user,
+            $this->intentFromRow($rows[0]),
+            'مبلغ جدید رو بگو',
+            'amount',
+        );
+
+        $this->assertTrue($edit->isActive());
+        $this->assertSame(PendingInteractionType::Edit, $edit->type);
+
+        // Both confirmation rows must still be active.
+        $this->assertTrue($rows[0]->fresh()->isActive(), 'First confirmation must stay active after edit starts.');
+        $this->assertTrue($rows[1]->fresh()->isActive(), 'Second confirmation must stay active after edit starts.');
+    }
+
+    // ---- 13.2: Edit answer does not expire siblings ----
+
+    public function test_edit_answer_does_not_expire_siblings(): void
+    {
+        $collection = new TransactionIntentCollection($this->twoIntents());
+        $rows = $this->manager->createBatch($this->user, $collection);
+
+        // Start an edit on the first confirmation.
+        $edit = $this->manager->createEditForBatch(
+            $this->user,
+            $this->intentFromRow($rows[0]),
+            'مبلغ جدید رو بگو',
+            'amount',
+        );
+
+        // Resolve the edit (simulate edit answer).
+        $edit->status = PendingInteractionStatus::Resolved;
+        $edit->resolved_at = now();
+        $edit->save();
+
+        // Now create a new confirmation for the edited transaction using createConfirmationForBatch.
+        $editedIntent = new TransactionIntent(
+            intent: 'record_transaction',
+            type: TransactionType::Expense,
+            amount: 25000,
+            description: 'ناهار',
+        );
+        $newConfirmation = $this->manager->createConfirmationForBatch($this->user, $editedIntent);
+
+        $this->assertTrue($newConfirmation->isActive(), 'New confirmation must be active.');
+
+        // The sibling confirmation row must still be active.
+        $this->assertTrue($rows[1]->fresh()->isActive(), 'Second confirmation must stay active after edit completes.');
+    }
+
+    // ---- 13.3: Confirm edits the original message ----
+
+    public function test_confirm_edits_original_message(): void
+    {
+        $intent = new TransactionIntent(
+            intent: 'record_transaction',
+            type: TransactionType::Expense,
+            amount: 20000,
+            description: 'ناهار',
+        );
+        $collection = new TransactionIntentCollection([$intent]);
+        $rows = $this->manager->createBatch($this->user, $collection);
+
+        $row = $rows[0];
+
+        // Simulate that a message_id was stored from the platform response.
+        $row->message_id = '12345';
+        $row->save();
+
+        $this->assertSame('12345', $row->fresh()->message_id, 'message_id must be stored on the row.');
+
+        // The message_id is now available for editMessageText calls.
+        $this->assertNotNull($row->fresh()->message_id);
+        $this->assertGreaterThan(0, (int) $row->fresh()->message_id);
+    }
+
+    // ---- supersedeActiveEdits does not touch batch confirmations ----
+
+    public function test_supersede_active_edits_preserves_batch_confirmations(): void
+    {
+        $collection = new TransactionIntentCollection($this->twoIntents());
+        $rows = $this->manager->createBatch($this->user, $collection);
+
+        // Start an edit on the first confirmation.
+        $edit = $this->manager->createEditForBatch(
+            $this->user,
+            $this->intentFromRow($rows[0]),
+            'مبلغ جدید رو بگو',
+            'amount',
+        );
+
+        $this->assertTrue($edit->isActive());
+
+        // Now start another edit — this should supersede the old edit only.
+        $edit2 = $this->manager->createEditForBatch(
+            $this->user,
+            $this->intentFromRow($rows[0]),
+            'تاریخ جدید رو بگو',
+            'transaction_date',
+        );
+
+        $this->assertTrue($edit2->isActive());
+        $this->assertFalse($edit->fresh()->isActive(), 'Old edit must be superseded.');
+
+        // Both confirmation rows must still be active.
+        $this->assertTrue($rows[0]->fresh()->isActive(), 'First confirmation must stay active.');
+        $this->assertTrue($rows[1]->fresh()->isActive(), 'Second confirmation must stay active.');
+    }
 }

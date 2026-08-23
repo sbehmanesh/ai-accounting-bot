@@ -85,3 +85,16 @@ For the proposed change, see proposal.md - Why.
 - **[Risk] Jalali week boundary edge cases** → Verified that `Jalalian::getDayOfWeek()` returns 0=Saturday. The computation `today->subDays(today->getDayOfWeek())` correctly finds the most recent Saturday. The `morilog/jalali` library is already a dependency and is well-tested.
 - **[Risk] Custom report period validation only applies to menu path** → Users can still request arbitrary periods via natural language AI queries. This is intentional — the menu path adds a guardrail, but the AI path remains flexible. Documented as a non-goal.
 - **[Trade-off] Two summary formats exist** → The combined format and the split-section format coexist. This is acceptable because they serve different UX needs: quick AI summaries vs. detailed menu-driven reports. If the formats diverge further, a strategy pattern could be introduced later.
+
+## Bug 1: Menu commands not routed to handlers
+
+### Decision 8: Add `transactions` and `report` to the early-return command gate
+
+**Bug:** The `process()` method at line 96 has an early-return gate that checks for `['start', 'help', 'balance', 'cancel', 'link']` but omits `transactions` and `report`. When the user taps `📋 لیست تراکنش‌ها` or `📊 گزارش حساب`, the command is correctly resolved to `transactions` or `report` by `menuCommandFromText()`, but the early-return gate does not recognize these commands, so the message falls through to `processNewMessage()` and is treated as a regular AI-classified message.
+
+**Fix:** Add `transactions` and `report` to the `in_array` check at line 96 so that these commands also hit the early return and route to `handleCommand()` which dispatches to `onTransactions()` and `onReportMenu()` respectively.
+
+**Impact:** This is a one-line fix. The complete `in_array` check becomes:
+```php
+if (in_array($command, ['start', 'help', 'balance', 'cancel', 'link', 'transactions', 'report'], true)) {
+```

@@ -126,3 +126,17 @@ The `/help` command and `📚 راهنما` button SHALL display an updated help
 
 - **WHEN** the user sends `/help` or taps `📚 راهنما`
 - **THEN** the system replies with a Persian help message that includes the new menu items alongside existing features
+
+### Requirement: Menu button commands route to the correct handler
+
+When the user taps the `📋 لیست تراکنش‌ها` or `📊 گزارش حساب` reply-keyboard button, the system SHALL route the message to the correct sub-menu handler (`onTransactions` or `onReportMenu` respectively) instead of falling through to the AI classification pipeline. The command routing SHALL include `transactions` and `report` in the set of commands that bypass AI processing.
+
+#### Scenario: Transactions button routes to sub-menu
+
+- **WHEN** the user taps `📋 لیست تراکنش‌ها`
+- **THEN** the system SHALL dispatch to `onTransactions()` and show the transaction list sub-menu, without any AI call
+
+#### Scenario: Report button routes to sub-menu
+
+- **WHEN** the user taps `📊 گزارش حساب`
+- **THEN** the system SHALL dispatch to `onReportMenu()` and show the account report sub-menu, without any AI call

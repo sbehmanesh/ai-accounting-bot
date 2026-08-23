@@ -98,6 +98,36 @@ before editing a different transaction.
 - `onConfirm` / `onCancel` / confirm-edit-resolution do NOT supersede sibling
   batch rows — they only resolve the target row
 
+## Why (batch confirmation expiry fix)
+
+When multiple transactions are extracted from a single message, all N
+confirmation rows are created via `createBatch` (no supersede). But when the
+user taps "edit" on one transaction, `onEditField` calls `createEdit` which
+internally calls the old `create()` → `supersedeActive()`, instantly marking
+every sibling batch row as Superseded. The same happens when an edit is
+completed: `handleEditAnswer` → `presentConfirmation` → `createConfirmation`
+→ `create()` → `supersedeActive()` wipes all remaining batch rows. The user
+then taps confirm/cancel on another transaction and gets "expired" because
+its token row was superseded — even though the user never interacted with it.
+
+The fix ensures that confirm/cancel buttons on batch rows never expire due to
+actions on a sibling row. An edit operation on one transaction must not affect
+the other pending confirmations. Additionally, when a confirmation or cancel
+action is processed, the bot should edit the original message to show a status
+icon + short text (✅ confirmed / ❌ cancelled) instead of leaving the old
+keyboard visible.
+
+## What Changes (batch confirmation expiry fix)
+
+- `PendingInteractionManager::createEdit()` and `createConfirmation()` used
+  during batch-confirmation edits must NOT call `supersedeActive` — they only
+  supersede the specific edit row (if any) and leave sibling batch rows alone
+- `onConfirm` / `onCancel` edit the original message to replace the inline
+  keyboard with a status icon + short text showing the result
+- Add `editMessageText` and `editMessageReplyMarkup` support to the platform
+  layer (Bale Bot API supports `editMessageText` and `editMessageReplyMarkup`
+  with the same shape as Telegram's)
+
 ## Impact (batch confirmation UX)
 
 - `app/Services/Conversation/PendingInteractionManager.php` — new `createBatch`
@@ -107,3 +137,4 @@ before editing a different transaction.
 - `tests/Feature/Ai/LiveScenarioIntentTest.php` — new scenarios for batch
   confirm + edit conflict
 - `tests/scenarios/bot-conversation-scenarios.txt` — new Section 6.10–6.12
+- `app/Domain/Messaging/Contracts/MessagingPlatform.php` — new `editMessageText` / `editMessageReplyMarkup` methods

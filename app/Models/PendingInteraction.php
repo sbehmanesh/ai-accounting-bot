@@ -27,6 +27,7 @@ class PendingInteraction extends Model
         'partial_intent',
         'token',
         'pending_field',
+        'message_id',
         'expires_at',
         'resolved_at',
     ];

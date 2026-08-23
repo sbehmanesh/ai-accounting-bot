@@ -13,6 +13,9 @@ Users currently must type natural-language queries to get reports, which require
 - Update the `/help` text to include all new menu items in informal Persian with emoji/icons
 - Zero-LLM paths work entirely through the existing `ReportQuery` and `TransactionSummary` services — no new query layer needed
 
+### Bug Fixes
+- **Bug**: The `transactions` and `report` menu commands are not included in the early-return command gate in `process()`, causing both menu buttons to fall through to AI processing instead of showing their respective sub-menus. The early-return gate at line 96 only checks for `['start', 'help', 'balance', 'cancel', 'link']` but omits `transactions` and `report`, so tapping `📋 لیست تراکنش‌ها` or `📊 گزارش حساب` is treated as a regular message and routed to the AI classification pipeline instead of `onTransactions()` or `onReportMenu()`.
+
 ## Capabilities
 
 ### New Capabilities
