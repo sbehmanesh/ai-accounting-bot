@@ -1048,8 +1048,7 @@ class HandleIncomingMessage
             __('messages.menu.transactions'),
             __('messages.menu.report'),
             __('messages.menu.balance'),
-            __('messages.menu.help'),
-            __('messages.menu.cancel'),
+            __('messages.menu.help')
         ], perRow: 2);
     }
 
