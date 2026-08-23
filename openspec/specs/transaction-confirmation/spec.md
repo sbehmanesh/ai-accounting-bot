@@ -36,17 +36,21 @@ The system SHALL maintain basic per-counterparty balances for loans and repaymen
  #### Scenario: Confirmed loan updates counterparty debt
  - **WHEN** the user confirms a `loan_given` to علی
  - **THEN** the system records the transaction and increases the recorded amount علی owes the user
- 
+
  ### Requirement: Edit re-enters the flow via a field picker
- When the user taps edit on a proposed transaction, the system SHALL present an inline field-picker keyboard (amount, transaction date, counterparty, type, and description, plus cancel) rather than a free-text "which field?" question. The original confirmation is superseded but the proposed transaction is carried forward as the reference copy. Selecting a field SHALL start an edit interaction that asks the user in Persian for a new value of just that field; the next user message (text or voice) SHALL be treated as the answer to that edit interaction, NOT as a new transaction.
+ When the user taps edit on a proposed transaction, the system SHALL present an inline field-picker keyboard (amount, transaction date, counterparty, type, category, and description, plus cancel) rather than a free-text "which field?" question. The original confirmation is superseded but the proposed transaction is carried forward as the reference copy. Selecting a field SHALL start an edit interaction that asks the user in Persian for a new value of just that field; the next user message (text or voice) SHALL be treated as the answer to that edit interaction, NOT as a new transaction.
  
- #### Scenario: Edit tap shows field picker
+ #### Scenario: Edit tap shows field picker with category
  - **WHEN** the user taps "ویرایش" on a proposed transaction
- - **THEN** the system replies in Persian asking which part to change and shows inline buttons for مبلغ, تاریخ, طرف حساب, نوع, and توضیحات (and لغو), each carrying a callback payload identifying the reference transaction and the chosen field
+ - **THEN** the system replies in Persian asking which part to change and shows inline buttons for مبلغ, تاریخ, طرف حساب, نوع, دسته‌بندی, and توضیحات (and لغو), each carrying a callback payload identifying the reference transaction and the chosen field
  
  #### Scenario: Selecting a field asks for the new value
  - **WHEN** the user taps the "مبلغ" field button
  - **THEN** the system supersedes the confirmation with an active edit interaction for the `amount` field (carrying the reference intent) and asks in Persian for the new amount
+ 
+ #### Scenario: Selecting category asks for the new category
+ - **WHEN** the user taps the "دسته‌بندی" field button
+ - **THEN** the system supersedes the confirmation with an active edit interaction for the `category` field (carrying the reference intent) and asks in Persian for the new category name
  
  #### Scenario: Answer patches only the selected field
  - **WHEN** the user replies to the edit interaction with a new value

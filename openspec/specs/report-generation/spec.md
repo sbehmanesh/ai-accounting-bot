@@ -15,7 +15,7 @@ Every report query SHALL be scoped to the requesting user's own transactions and
 
 ### Requirement: Transaction list report
 
-A `transaction_list` report SHALL return the latest matching transactions, limited to at most 20 transactions rendered in a single message. Transactions SHALL be ordered by most recent first. The list SHALL respect all active filters (period, category, counterparty, amount condition).
+A `transaction_list` report SHALL return the latest matching transactions, ordered by most recent first. When the report request carries a non-null `limit`, the list SHALL return at most that many transactions. When the limit is absent (null), the existing default of 20 SHALL apply. The list SHALL respect all active filters (period, category, counterparty, amount condition).
 
 #### Scenario: List within limit
 
@@ -24,8 +24,13 @@ A `transaction_list` report SHALL return the latest matching transactions, limit
 
 #### Scenario: List exceeds limit
 
-- **WHEN** the user requests a list and more than 20 transactions match the filters
-- **THEN** the system returns the latest 20 and appends a Persian hint suggesting the user narrow the period to see more
+- **WHEN** the user requests a list and more than the limit (or default 20) transactions match the filters
+- **THEN** the system returns the latest rows up to the limit and appends a Persian hint suggesting the user narrow the period to see more
+
+#### Scenario: List with explicit limit
+
+- **WHEN** the user requests "۵ تراکنش اخیر" and 15 transactions exist
+- **THEN** the system returns exactly the 5 most recent transactions
 
 #### Scenario: List with filters applied
 
@@ -39,7 +44,7 @@ A `transaction_list` report SHALL return the latest matching transactions, limit
 
 ### Requirement: Transaction summary report
 
-A `transaction_summary` report SHALL return, for the period: the total sum of expenses, the total sum of income, and the combined sum per major category for both expenses and income. Only categories that have matching transactions in the period SHALL appear in the per-category breakdown.
+A `transaction_summary` report SHALL return, for the period: the total sum of expenses, the total sum of income, and the combined sum per major category for both expenses and income. Only categories that have matching transactions in the period SHALL appear in the per-category breakdown. When rendered as a custom report (triggered via the `گزارش دلخواه` menu path), the summary SHALL additionally render expense and income categories in separate sections, each ordered by amount descending, with each category showing its percentage of the section total. The existing combined-category rendering SHALL remain unchanged for AI-extracted summaries.
 
 #### Scenario: Summary totals returned
 
@@ -55,6 +60,16 @@ A `transaction_summary` report SHALL return, for the period: the total sum of ex
 
 - **WHEN** the user requests "جمع خرج‌های خوراک این ماه"
 - **THEN** the summary is limited to the food category while still reporting expense and income totals for that category
+
+#### Scenario: Custom summary with separate expense and income sections
+
+- **WHEN** the user requests a custom summary via the `گزارش دلخواه` menu path for a period with both expenses and income
+- **THEN** the report renders total expenses and a per-category expense breakdown with percentages, followed by total income and a per-category income breakdown with percentages, with categories ordered by amount descending within each section
+
+#### Scenario: Custom summary with percentages
+
+- **WHEN** the user requests a custom summary for a period where the food category accounts for 40% of total expenses
+- **THEN** the food category line shows its sum and "۴۰٪" next to it
 
 ### Requirement: Debt details report
 
