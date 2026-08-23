@@ -77,8 +77,11 @@ class HandleIncomingMessage
     ) {}
 
     public function __invoke(MessagingPlatform $platform, User $user, IncomingMessage $message): void
-    {
-        Log::channel('messaging')->info('Received message for processing', [
+   {
+        // Track last interaction for nightly reminder (every message, callback, command).
+        $user->update(['last_interaction_at' => now()]);
+
+       Log::channel('messaging')->info('Received message for processing', [
             'user_id' => $user->id,
             'platform' => $message->platform->value,
             'is_callback' => $message->isCallback(),
@@ -594,23 +597,64 @@ class HandleIncomingMessage
      * verbatim from the reference summary.
      */
     protected function editContext(TransactionIntent $reference, string $field): string
-    {
-        $labels = [
-            'amount' => 'مبلغ',
-            'transaction_date' => 'تاریخ تراکنش',
-            'counterparty' => 'طرف حساب',
-            'transaction_type' => 'نوع تراکنش',
-            'description' => 'توضیحات',
-            'category' => 'دسته‌بندی',
-        ];
-        $label = $labels[$field] ?? $field;
+   {
+       $labels = [
+           'amount' => 'مبلغ',
+           'transaction_date' => 'تاریخ تراکنش',
+           'counterparty' => 'طرف حساب',
+           'transaction_type' => 'نوع تراکنش',
+           'description' => 'توضیحات',
+           'category' => 'دسته‌بندی',
+       ];
+       $label = $labels[$field] ?? $field;
 
-        return 'پیام جدید کاربر فقط مقدار جدیدِ «'.$label.'» برای اصلاح یک تراکنش قبلی است.'."
-"
-            .'تراکنش فعلی:'."
-".$this->summary->forIntent($reference)."
-"
-            .'فقط '.$label.' را از این پیام استخراج کن و بقیه فیلدها را دقیقاً مثل تراکنش فعلی نگه دار.';
+        // Build explicit field-by-field list of the reference transaction
+        // so the AI copies every non-target field verbatim.
+        $fieldLines = [];
+        foreach ($labels as $key => $persianLabel) {
+            $value = $this->fieldValue($reference, $key);
+            $marker = $key === $field ? ' ← اصلاح شود' : '';
+            $fieldLines[] = "• {$persianLabel}: {$value}{$marker}";
+        }
+        $fieldList = implode("\n", $fieldLines);
+
+        return 'پیام جدید کاربر فقط مقدار جدیدِ «'.$label.'» برای اصلاح یک تراکنش قبلی است.'."\n\n"
+            .'مقادیر فعلی همهٔ فیلدهای تراکنش:'."\n"
+            .$fieldList."\n\n"
+            .'فقط مقدار جدید '.$label.' را از این پیام استخراج کن. '
+            .'تمام فیلدهای دیگر را دقیقاً با همان مقادیر بالا کپی کن و هیچکدام را تغییر نده. '
+            .'مخصوصاً دسته‌بندی، تاریخ تراکنش، و طرف حساب باید بدون تغییر باقی بمانند.';
+   }
+
+    /**
+     * Render a single field of the reference intent as a Persian string for
+     * the edit-context prompt.
+     */
+    protected function fieldValue(TransactionIntent $reference, string $field): string
+    {
+        return match ($field) {
+            'amount' => $reference->amount !== null ? number_format($reference->amount) : '—',
+            'transaction_date' => $reference->transactionDate !== null
+                ? $this->jalali->formatJalali($reference->transactionDate)
+                : '—',
+            'counterparty' => $reference->counterparty?->name ?? '—',
+            'transaction_type' => __($reference->type->persianKey()) ?: '—',
+            'description' => $reference->description ?: '—',
+            'category' => $this->categoryName($reference->categoryId) ?? '—',
+            default => '—',
+        };
+    }
+
+    /**
+     * Look up a category name by ID for the edit-context prompt.
+     */
+    protected function categoryName(?int $categoryId): ?string
+    {
+        if ($categoryId === null) {
+            return null;
+        }
+
+        return \App\Models\Category::find($categoryId)?->name;
     }
 
     /**

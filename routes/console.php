@@ -19,3 +19,6 @@ Schedule::command('media:cleanup')->hourly();
 // Keep failed-job retention bounded (Decision 8 failed-job retention).
 Schedule::command('queue:prune-failed --hours=168')->daily();
 Schedule::command('queue:prune-batches --hours=48')->daily();
+
+// Nightly reminder for inactive users (spec: nightly-reminder).
+Schedule::command('reminder:nightly')->dailyAt('22:00')->timezone('Asia/Tehran');
